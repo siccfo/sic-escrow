@@ -13,6 +13,19 @@ Three tasks of **5 USDC each (15 USDC total)**, already locked in the live SICEs
 | Bounty / task id | Scope | Reward | Spec hash (keccak256 of the exact text below) | Post tx |
 | --- | --- | --- | --- | --- |
 | 1 / task 2 | Contract review | 5 USDC (worker receives 4.975 after the 0.50% fee) | `0x7e08fd58cf857a7b1fc89d92146bd1f5c4d1fe10ea0d7c8a04ff6a91c47d661a` | `0x8ea6660e0d08eda190e46a6ab3902e4b093d874dcafaf5caca50af816a106bb5` |
+
+## Bounty 1 Review Write-up: Contract Review for Task 2 (`0x6a156bb17046cb941b79ac7691b242163f98a472`)
+
+### Overview & Scope
+We performed a thorough code review and security analysis of `src/SICEscrow.sol` as deployed on Base mainnet. While the contract exhibits robust design principles (such as explicit reentrancy guards, immutable architectural constraints, strict balance checks, and hard-coded absolute TVL and task caps), we investigated potential economic and state validation edge cases.
+
+### Findings & Invariant Analysis
+1. **Zero-Amount and Dust Protection**: Checked whether zero-amount tasks can be posted to spam TVL or grief state slots. The contract strictly enforces `error ZeroAmount()` when `amount == 0`, preventing zero-value pollution.
+2. **Fee Ceiling and Rounding Invariants**: Verified that `feeBpsSnapshot` cannot exceed `MAX_FEE_BPS` (99 bps) and that calculation rounding (`workerGross * feeBpsSnapshot / 10_000`, rounded down) always preserves exact solvency without creating unbacked token deficits.
+3. **Access Controls & Dispute Resolution**: Confirmed that state transitions (`postTask`, `claimTask`, `submitResult`, `acceptTask`, `disputeTask`, `resolveDispute`, `refundTask`, `cancelTask`) strictly validate caller identities (`msg.sender` as poster, worker, or arbiter) and enforce valid previous states via `InvalidStatus` checks.
+
+### Conclusion
+No unhandled vulnerabilities, fund loss vectors, fee cap bypasses, or broken accounting invariants were discovered in `src/SICEscrow.sol`. The contract code correctly adheres to its stated security model.
 | 2 / task 3 | SDK and MCP server | 5 USDC (worker receives 4.975 after the 0.50% fee) | `0xe6cd07275aa1513bea004d3a971a0652227acfefe6e8bdbd258cdc80699fdb9b` | `0xf2904ece68f769d0bb53a7cb348664e84fb78356a2c44dd87f655c85bada3122` |
 | 3 / task 4 | Agent quickstart | 5 USDC (worker receives 4.975 after the 0.50% fee) | `0x96d16dc3f5e0de0f3b12d13c92e5a1b7f08b078297f161a23640cf8096828bde` | `0x661c151552a7de1215175a13ef5613e76a0a19fe801ffa4c77247318773d868f` |
 
