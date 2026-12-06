@@ -20,6 +20,8 @@ import {SicSupportedChain} from "./SicSupportedChain.sol";
 ///   are refunded to the poster and are not charged a fee. The fee applies only to workerGross.
 /// - Cancel and deadline refund transfer the full remaining escrow back to the poster and charge no fee.
 /// - A dispute that awards the worker zero is a refund: no fee.
+/// - If the fee push to `feeRecipient` reverts, the fee is credited to `pendingFees` and the worker and
+///   poster are still paid. The fee recipient can withdraw the credit later with `withdrawFees`.
 ///
 /// Who can do what
 /// - The owner can set the fee for tasks posted later (0 through 99 bps), set the fee recipient,
@@ -123,6 +125,7 @@ contract SICEscrow is SicSupportedChain, Ownable, ReentrancyGuard {
     error ShareOutOfRange(uint16 workerShareBps);
     error ShareExceedsAmount(uint256 workerGross, uint256 amount);
     error EthNotAccepted();
+    error NoPendingFees();
 
     event TaskPosted(
         uint256 indexed taskId,
@@ -155,6 +158,8 @@ contract SICEscrow is SicSupportedChain, Ownable, ReentrancyGuard {
     event NewTasksPauseUpdated(bool paused);
     event TaskCapUpdated(uint256 previousCap, uint256 newCap);
     event TvlCapUpdated(uint256 previousCap, uint256 newCap);
+    event FeeDeferred(address indexed recipient, uint256 amount);
+    event FeeWithdrawn(address indexed recipient, uint256 amount);
 
     IERC20 public immutable usdc;
     address public immutable arbiter;
@@ -174,6 +179,9 @@ contract SICEscrow is SicSupportedChain, Ownable, ReentrancyGuard {
     uint256 public maxTotalEscrowed;
     uint256 public nextTaskId = 1;
     uint256 public totalEscrowed;
+
+    /// @notice Fees that could not be pushed to the fee recipient at settlement, claimable by that recipient.
+    mapping(address recipient => uint256 amount) public pendingFees;
 
     mapping(uint256 taskId => Task task) private _tasks;
 
@@ -406,6 +414,16 @@ contract SICEscrow is SicSupportedChain, Ownable, ReentrancyGuard {
         emit TvlCapUpdated(previous, next);
     }
 
+    /// @notice Withdraw fees that were deferred because a push transfer to this caller failed.
+    /// @dev A reverting or blacklisted fee recipient must not be able to block worker or poster settlement.
+    function withdrawFees() external nonReentrant {
+        uint256 amount = pendingFees[msg.sender];
+        if (amount == 0) revert NoPendingFees();
+        pendingFees[msg.sender] = 0;
+        emit FeeWithdrawn(msg.sender, amount);
+        usdc.safeTransfer(msg.sender, amount);
+    }
+
     /// @notice Fee a new task would pay if the full amount were released to a worker at the current rate.
     function quoteFee(uint256 amount) external view returns (uint256 fee, uint256 workerNet) {
         fee = _applyBps(amount, feeBps);
@@ -513,7 +531,18 @@ contract SICEscrow is SicSupportedChain, Ownable, ReentrancyGuard {
         address treasury = feeRecipient;
         if (payout.workerNet > 0) usdc.safeTransfer(payout.worker, payout.workerNet);
         if (payout.posterRefund > 0) usdc.safeTransfer(payout.poster, payout.posterRefund);
-        if (payout.fee > 0) usdc.safeTransfer(treasury, payout.fee);
+        if (payout.fee > 0) {
+            // A reverting or blacklisted fee recipient must not block the worker or poster payout.
+            try usdc.transfer(treasury, payout.fee) returns (bool paid) {
+                if (!paid) {
+                    pendingFees[treasury] += payout.fee;
+                    emit FeeDeferred(treasury, payout.fee);
+                }
+            } catch {
+                pendingFees[treasury] += payout.fee;
+                emit FeeDeferred(treasury, payout.fee);
+            }
+        }
     }
 
     function _preview(uint256 amount, uint256 workerGross, uint16 bps)

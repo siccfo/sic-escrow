@@ -2,6 +2,8 @@
 
 **AI-reviewed only. Not an independent audit.**
 
+> Bounty 1 follow-up: [BOUNTY_1_CONTRACT_REVIEW.md](BOUNTY_1_CONTRACT_REVIEW.md) documents a fee-recipient liveness issue and a proposed pull-payment patch. The live v0.3.0 deployment is unchanged.
+
 This note is a review by the coding agent that maintains this repository, plus Foundry tests and one Slither 0.11.6 pass. It is not a third-party audit, not a formal verification, and not a substitute for one. Do not treat a clean test run as permission to custody mainnet USDC.
 
 Reviewed on 3 December 2026 against `src/SICEscrow.sol`, `src/SicSupportedChain.sol`, `src/MockUSDC.sol`, `script/DeployLocal.s.sol`, `script/DeployBaseSepolia.s.sol`, and `script/deploy-base-sepolia.sh`.
