@@ -8,6 +8,7 @@ import { z } from "zod";
 import {
   createSicClient,
   createSicReader,
+  asAddress,
   type SicClient,
   type SicReader,
 } from "./client.ts";
@@ -38,7 +39,11 @@ function json(value: unknown): string {
 }
 
 function redact(text: string): string {
-  return text.replace(/0x[0-9a-fA-F]{64}\b/g, "0x[redacted]");
+  const pk = process.env.SIC_PRIVATE_KEY;
+  if (pk && text.includes(pk)) {
+    return text.split(pk).join("0x[redacted]");
+  }
+  return text;
 }
 
 function fail(message: string): ToolResult {
@@ -377,16 +382,16 @@ export function createSicMcpServer(): McpServer {
   function registerTaskWrite(
     name: string,
     description: string,
-    call: (client: SicClient, taskId: bigint, extra: { result?: string; reason?: string }) => Promise<{ hash: string }>,
+    call: (client: SicClient, taskId: bigint, extra: { result?: string; reason?: string; worker?: string }) => Promise<{ hash: string }>,
     extraSchema: Record<string, z.ZodTypeAny> = {},
   ) {
     server.registerTool(
       name,
       { description, inputSchema: { ...taskIdField, ...extraSchema } },
-      async (input: { taskId: string; result?: string; reason?: string }) =>
+      async (input: { taskId: string; result?: string; reason?: string; worker?: string }) =>
         guarded(async () => {
           const taskId = parseTaskId(input.taskId);
-          const detail = { taskId: taskId.toString(), result: input.result, reason: input.reason };
+          const detail = { taskId: taskId.toString(), result: input.result, reason: input.reason, worker: input.worker };
           if (!writesAllowed()) return dry(name, detail);
           const { client } = await session();
           if (!client) throw new Error("Set SIC_PRIVATE_KEY to send a transaction. The key is never printed or returned.");
@@ -404,13 +409,22 @@ export function createSicMcpServer(): McpServer {
   }
 
   registerTaskWrite(
+    "sic_assign_worker",
+    "Assign a worker to an open task. Only the poster can do this. Dry-run unless SIC_MCP_ALLOW_WRITES=true.",
+    (client, taskId, extra) => {
+      if (!extra.worker) throw new Error("worker is required.");
+      return client.assignWorker(taskId, asAddress(extra.worker, "worker"));
+    },
+    { worker: z.string().describe("Worker address.") },
+  );
+  registerTaskWrite(
     "sic_claim",
     "Claim an open task as the connected signer. The poster cannot claim their own task. Dry-run unless SIC_MCP_ALLOW_WRITES=true. Does not move USDC.",
     (client, taskId) => client.claimTask(taskId),
   );
   registerTaskWrite(
     "sic_submit",
-    "Submit a result for a task the signer has claimed. result is UTF-8 text, or a 0x-prefixed 32-byte hash. The contract stores keccak256 of text. Deadline is a unix timestamp in seconds. Dry-run unless SIC_MCP_ALLOW_WRITES=true.",
+    "Submit a result for a task the signer has claimed. result is UTF-8 text, or a 0x-prefixed 32-byte hash. The contract stores keccak256 of text. Dry-run unless SIC_MCP_ALLOW_WRITES=true.",
     (client, taskId, extra) => {
       if (!extra.result) throw new Error("result is required.");
       return client.submitResult(taskId, extra.result);
