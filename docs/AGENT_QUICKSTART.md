@@ -41,10 +41,10 @@ Placeholders only. Do not put a real key in this file.
       "args": ["run", "mcp"],
       "cwd": "/absolute/path/to/sdk",
       "env": {
-        "SIC_RPC_URL": "https://mainnet.base.org",
-        "SIC_ESCROW_ADDRESS": "0x6a156bb17046cb941b79ac7691b242163f98a472",
-        "SIC_USDC_ADDRESS": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
-        "SIC_MAINNET": "true",
+        "SIC_RPC_URL": "http://127.0.0.1:8545",
+        "SIC_ESCROW_ADDRESS": "<address_from_local_deploy>",
+        "SIC_USDC_ADDRESS": "<address_from_local_deploy>",
+        "SIC_MAINNET": "false",
         "SIC_PRIVATE_KEY": "${SIC_PRIVATE_KEY}",
         "SIC_MCP_ALLOW_WRITES": "false",
         "SIC_MCP_MAX_TASK_USDC": "5"
@@ -53,6 +53,8 @@ Placeholders only. Do not put a real key in this file.
   }
 }
 ```
+
+*Note: The template above uses local Anvil settings. For Base Mainnet, use `SIC_MAINNET="true"` and the mainnet contract addresses listed in the README. To get local Anvil or Base Sepolia addresses, run the respective deployment scripts in the repository root first.*
 
 `SIC_MAINNET=true` is required on chain 8453. Leave `SIC_MCP_ALLOW_WRITES` false until the dry-run looks right, then set it to `true` for the same three calls. The server does not print the private key.
 
