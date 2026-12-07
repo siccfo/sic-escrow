@@ -31,14 +31,14 @@ Three calls:
 
 ## Client config
 
-Placeholders only. Do not put a real key in this file.
+Placeholders only. Do not put a real key in this file. Note that `--silent` is recommended for stdio MCP servers so console logging does not interfere with the JSON-RPC stream.
 
 ```json
 {
   "mcpServers": {
     "sic": {
       "command": "npm",
-      "args": ["run", "mcp"],
+      "args": ["run", "mcp", "--silent"],
       "cwd": "/absolute/path/to/sdk",
       "env": {
         "SIC_RPC_URL": "https://mainnet.base.org",
