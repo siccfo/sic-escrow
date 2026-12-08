@@ -38,14 +38,13 @@ Placeholders only. Do not put a real key in this file.
   "mcpServers": {
     "sic": {
       "command": "npm",
-      "args": ["run", "mcp"],
+      "args": ["run", "mcp", "--silent"],
       "cwd": "/absolute/path/to/sdk",
       "env": {
         "SIC_RPC_URL": "https://mainnet.base.org",
         "SIC_ESCROW_ADDRESS": "0x6a156bb17046cb941b79ac7691b242163f98a472",
         "SIC_USDC_ADDRESS": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
         "SIC_MAINNET": "true",
-        "SIC_PRIVATE_KEY": "${SIC_PRIVATE_KEY}",
         "SIC_MCP_ALLOW_WRITES": "false",
         "SIC_MCP_MAX_TASK_USDC": "5"
       }
@@ -53,6 +52,10 @@ Placeholders only. Do not put a real key in this file.
   }
 }
 ```
+
+`--silent` is required in `args`: without it, npm writes its lifecycle banner to stdout before the JSON-RPC response, so a stdio MCP client cannot parse the stream.
+
+Leave `SIC_PRIVATE_KEY` unset for read-only use. Do not paste a placeholder such as `${SIC_PRIVATE_KEY}` into the JSON: not every client expands it, and the server rejects the literal text as an invalid private key. When you enable writes, supply your real 0x-prefixed key through the client or process secret environment, never in this file.
 
 `SIC_MAINNET=true` is required on chain 8453. Leave `SIC_MCP_ALLOW_WRITES` false until the dry-run looks right, then set it to `true` for the same three calls. The server does not print the private key.
 
