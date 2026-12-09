@@ -266,4 +266,27 @@ test("chain 8453 is refused unless SIC_MAINNET=true", async () => {
   assert.equal(result.raw.includes(ANVIL.poster.privateKey), false);
   process.env.SIC_RPC_URL = previousRpc;
 });
+
+test("inSeconds preserves precision above MAX_SAFE_INTEGER", async () => {
+  delete process.env.SIC_MCP_ALLOW_WRITES;
+  const client = await connectServer();
+  const largeSeconds = "9999999999999999";
+  const beforeSec = BigInt(Math.floor(Date.now() / 1000));
+  const posted = textOf(
+    await client.callTool({
+      name: "sic_post_task",
+      arguments: {
+        amount: "1000000",
+        inSeconds: largeSeconds,
+        spec: "Large deadline precision test.",
+      },
+    }),
+  );
+  const afterSec = BigInt(Math.floor(Date.now() / 1000));
+  assert.equal(posted.isError, false, posted.raw);
+  const body = posted.body as { deadlineUnixSeconds: string };
+  const got = BigInt(body.deadlineUnixSeconds);
+  assert.ok(got >= beforeSec + BigInt(largeSeconds));
+  assert.ok(got <= afterSec + BigInt(largeSeconds));
+});
 });
