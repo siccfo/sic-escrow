@@ -377,13 +377,13 @@ export function createSicMcpServer(): McpServer {
   function registerTaskWrite(
     name: string,
     description: string,
-    call: (client: SicClient, taskId: bigint, extra: { result?: string; reason?: string }) => Promise<{ hash: string }>,
+    call: (client: SicClient, taskId: bigint, extra: any) => Promise<{ hash: string }>,
     extraSchema: Record<string, z.ZodTypeAny> = {},
   ) {
     server.registerTool(
       name,
       { description, inputSchema: { ...taskIdField, ...extraSchema } },
-      async (input: { taskId: string; result?: string; reason?: string }) =>
+      async (input: any) =>
         guarded(async () => {
           const taskId = parseTaskId(input.taskId);
           const detail = { taskId: taskId.toString(), result: input.result, reason: input.reason };
@@ -402,6 +402,29 @@ export function createSicMcpServer(): McpServer {
         }),
     );
   }
+  registerTaskWrite(
+    "sic_assign",
+    "Assign a specific worker to an open task. Only the poster can assign. Dry-run unless SIC_MCP_ALLOW_WRITES=true.",
+    (client, taskId, extra) => {
+      if (!extra.worker) throw new Error("worker is required.");
+      return client.assignWorker(taskId, extra.worker);
+    },
+    { worker: z.string().regex(/^0x[a-fA-F0-9]{40}$/, "Must be a valid Ethereum address").describe("Worker address (0x...).") }
+  );
+
+  registerTaskWrite(
+    "sic_resolve",
+    "Resolve a disputed task. Only the arbiter can resolve. workerShareBps is the worker's share (0-10000). Dry-run unless SIC_MCP_ALLOW_WRITES=true.",
+    (client, taskId, extra) => {
+      if (extra.workerShareBps === undefined) throw new Error("workerShareBps is required.");
+      const bps = Number(extra.workerShareBps);
+      if (!Number.isInteger(bps) || bps < 0 || bps > 10000) {
+        throw new Error("workerShareBps must be an integer from 0 to 10000.");
+      }
+      return client.resolveDispute(taskId, bps);
+    },
+    { workerShareBps: z.number().int().min(0).max(10000).describe("Worker share in basis points (0-10000).") }
+  );
 
   registerTaskWrite(
     "sic_claim",
