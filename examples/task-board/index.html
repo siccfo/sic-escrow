@@ -1,0 +1,570 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SIC task board (read-only)</title>
+<style>
+  :root { color-scheme: light dark; --fg:#111; --muted:#5b6167; --bg:#fff; --card:#f6f7f9; --line:#e3e5e8; --open:#0a7f3f; --openBg:#e9f7ef; }
+  @media (prefers-color-scheme: dark) { :root { --fg:#e8e8e8; --muted:#9aa0a6; --bg:#111315; --card:#191c1f; --line:#2a2e33; --open:#5ed69a; --openBg:#12291c; } }
+  * { box-sizing: border-box; }
+  body { margin:0; font:15px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; color:var(--fg); background:var(--bg); }
+  header, .controls, main, footer { max-width:1100px; margin:0 auto; }
+  header { padding:24px 20px 10px; }
+  h1 { font-size:20px; margin:0 0 6px; }
+  .meta { color:var(--muted); font-size:13px; overflow-wrap:anywhere; }
+  .meta code { font-size:12px; }
+  .controls { padding:0 20px 12px; display:flex; flex-wrap:wrap; gap:8px; align-items:center; }
+  .chip { border:1px solid var(--line); background:var(--card); color:var(--fg); border-radius:999px; padding:5px 12px; font-size:13px; cursor:pointer; }
+  .chip[aria-pressed="true"] { border-color:var(--open); color:var(--open); background:var(--openBg); }
+  .chip .n { color:var(--muted); margin-left:6px; }
+  input[type=url] { flex:1 1 260px; min-width:170px; padding:6px 10px; border:1px solid var(--line); border-radius:8px; background:var(--card); color:var(--fg); font-size:13px; }
+  main { padding:0 20px 40px; }
+  .banner { margin:0 0 14px; padding:12px 14px; border:1px solid var(--line); border-left:4px solid #b8860b; background:var(--card); border-radius:8px; font-size:13px; }
+  .banner.error { border-left-color:#c62828; }
+  .banner.ok { border-left-color:var(--open); }
+  .banner[hidden] { display:none; }
+  .banner button { margin-left:10px; font:inherit; padding:3px 10px; border-radius:6px; border:1px solid var(--line); background:transparent; color:inherit; cursor:pointer; }
+  .task { border:1px solid var(--line); border-radius:10px; padding:14px 16px; margin:0 0 10px; background:var(--card); }
+  .task.open { border-left:4px solid var(--open); background:var(--openBg); }
+  .row1 { display:flex; flex-wrap:wrap; gap:10px; align-items:baseline; }
+  .tid { font-weight:650; font-size:16px; }
+  .status { font-size:12px; text-transform:uppercase; letter-spacing:.04em; padding:2px 8px; border-radius:999px; border:1px solid var(--line); }
+  .task.open .status { color:var(--open); border-color:var(--open); }
+  .amount { font-weight:650; }
+  .grid { margin-top:8px; font-size:13px; color:var(--muted); overflow-wrap:anywhere; }
+  .grid div { margin:2px 0; }
+  .grid b { color:var(--fg); font-weight:550; }
+  .mono { font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:12px; }
+  a { color:inherit; }
+  footer { padding:0 20px 48px; color:var(--muted); font-size:12px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>SIC task board — read-only</h1>
+  <div class="meta" id="meta">Loading…</div>
+</header>
+
+<div class="controls">
+  <div id="chips" role="group" aria-label="Filter by status"></div>
+  <label for="rpc" class="meta">RPC</label>
+  <input id="rpc" type="url" spellcheck="false" aria-label="Base RPC URL">
+</div>
+
+<main>
+  <div class="banner" id="banner" role="status" aria-live="polite" hidden></div>
+  <div id="tasks"></div>
+</main>
+
+<footer>
+  No wallet connection, no keys, no backend, no tracking, no third-party scripts.
+  Posted amounts come from the contract's own <code>TaskPosted</code> event: <code>getTask().amount</code>
+  is the escrow still locked, so it reads zero once a task settles.
+</footer>
+
+<script type="module">
+const CONTRACT = "0x6a156bb17046cb941b79ac7691b242163f98a472";
+const DEFAULT_RPC = "https://mainnet.base.org";
+const FALLBACK_RPCS = ["https://base-rpc.publicnode.com", "https://base.llamarpc.com"];
+const CHAIN_ID = 8453;
+const BASESCAN = "https://basescan.org";
+const STATUS = ["None","Open","Assigned","Submitted","Disputed","Accepted","Refunded","Resolved","Cancelled"];
+const TERMINAL = new Set(["Accepted","Refunded","Resolved","Cancelled"]);
+
+const SEL = { nextTaskId:"0xfdc3d8d7", getTask:"0x1d65e77e", version:"0xffa1ad74", feeBps:"0x24a9d853", totalEscrowed:"0xf9168231" };
+const TOPIC_TASK_POSTED = "0x07de8ee6900cae3cc430b65d983b76e725019e9352ace666ad09cfbafe5c0c96";
+
+const state = { rpc: null, tasks: [], posted: new Map(), postTx: new Map(), filter: "all", blockNumber: null, version: "?", feeBps: null, totalEscrowed: null };
+
+// ---------- RPC plumbing ----------
+class RpcError extends Error {
+  constructor(msg, code, retriable) { super(msg); this.code = code; this.retriable = !!retriable; }
+}
+
+async function raw(url, payload, timeoutMs = 15000) {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+  try {
+    const res = await fetch(url, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(payload),
+      signal: ctrl.signal
+    });
+    if (res.status === 429) throw new RpcError("rate limited (HTTP 429)", 429, true);
+    if (res.status >= 500) throw new RpcError("provider error (HTTP " + res.status + ")", res.status, true);
+    if (!res.ok) throw new RpcError("HTTP " + res.status, res.status, false);
+    return await res.json();
+  } catch (err) {
+    if (err instanceof RpcError) throw err;
+    if (err.name === "AbortError") throw new RpcError("request timed out after " + timeoutMs + " ms", 0, true);
+    throw new RpcError("network error: " + (err.message || err), 0, true);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+// One retry ladder per provider; a 429/5xx backs off instead of hammering.
+async function rpc(url, method, params, attempt = 0) {
+  try {
+    const body = await raw(url, { jsonrpc: "2.0", id: 1, method, params });
+    if (body.error) {
+      const retriable = body.error.code === -32005 || body.error.code === 429 || /limit|busy|timeout/i.test(body.error.message || "");
+      throw new RpcError(body.error.message || "RPC error", body.error.code, retriable);
+    }
+    return body.result;
+  } catch (err) {
+    if (attempt < 3 && err.retriable) {
+      await new Promise(r => setTimeout(r, 400 * 2 ** attempt + Math.random() * 200));
+      return rpc(url, method, params, attempt + 1);
+    }
+    throw err;
+  }
+}
+
+async function rpcBatch(url, calls, attempt = 0) {
+  const payload = calls.map((c, i) => ({ jsonrpc: "2.0", id: i + 1, method: c.method, params: c.params }));
+  try {
+    const body = await raw(url, payload, 25000);
+    if (!Array.isArray(body)) throw new RpcError("provider ignored the batch request", 0, false);
+    const out = new Array(calls.length);
+    for (const item of body) {
+      if (item && typeof item.id === "number") out[item.id - 1] = item.error ? { error: item.error } : { result: item.result };
+    }
+    return out;
+  } catch (err) {
+    if (attempt < 3 && err.retriable) {
+      await new Promise(r => setTimeout(r, 400 * 2 ** attempt + Math.random() * 200));
+      return rpcBatch(url, calls, attempt + 1);
+    }
+    throw err;
+  }
+}
+
+// ---------- decoding ----------
+const hex = (n) => "0x" + BigInt(n).toString(16).padStart(64, "0");
+const word = (data, i) => data.slice(2 + i * 64, 2 + (i + 1) * 64);
+const toInt = (w) => (w ? BigInt(String(w).startsWith("0x") ? w : "0x" + w) : 0n);
+const toAddr = (w) => "0x" + w.slice(24);
+const usdc = (micro) => {
+  const v = BigInt(micro);
+  const whole = v / 1000000n;
+  const frac = (v % 1000000n).toString().padStart(6, "0").replace(/0+$/, "");
+  return frac ? whole.toString() + "." + frac : whole.toString();
+};
+const short = (a, head = 6, tail = 4) => a && a.length > 12 ? a.slice(0, head) + "…" + a.slice(-tail) : a;
+
+function decodeString(result) {
+  if (!result || result === "0x") return "";
+  const len = Number(toInt(word(result, 1)));
+  const bytes = result.slice(2 + 128, 2 + 128 + len * 2);
+  return new TextDecoder().decode(new Uint8Array(bytes.match(/../g).map(b => parseInt(b, 16))));
+}
+
+function decodeTask(id, result) {
+  const w = (i) => word(result, i);
+  const statusIdx = Number(toInt(w(7)));
+  return {
+    id,
+    poster: toAddr(w(0)),
+    worker: toAddr(w(1)),
+    escrowRemaining: toInt(w(2)),
+    deadline: Number(toInt(w(3))),
+    postedAt: Number(toInt(w(4))),
+    submittedAt: Number(toInt(w(5))),
+    feeBps: Number(toInt(w(6))),
+    status: STATUS[statusIdx] || ("Unknown(" + statusIdx + ")"),
+    specHash: "0x" + w(8),
+    resultHash: "0x" + w(9)
+  };
+}
+
+function relTime(sec) {
+  const d = sec - Math.floor(Date.now() / 1000);
+  const a = Math.abs(d);
+  const units = [[86400, "d"], [3600, "h"], [60, "m"]];
+  let out = "";
+  let left = a;
+  for (const [size, label] of units) {
+    const n = Math.floor(left / size);
+    if (n > 0 || (label === "m" && out === "")) { out += (out ? " " : "") + n + " " + label; left -= n * size; }
+    if (out.split(" ").length >= 4) break;
+  }
+  return d >= 0 ? "in " + out : out + " ago";
+}
+
+// ---------- provider selection ----------
+function candidates() {
+  const fromUrl = new URLSearchParams(location.search).get("rpc");
+  const stored = localStorage.getItem("sic-task-board-rpc");
+  const list = [fromUrl, stored, DEFAULT_RPC, ...FALLBACK_RPCS].filter(Boolean);
+  return [...new Set(list)];
+}
+
+async function pickProvider() {
+  const errors = [];
+  for (const url of candidates()) {
+    try {
+      const chainId = await rpc(url, "eth_chainId", []);
+      if (Number(BigInt(chainId)) !== CHAIN_ID) { errors.push(url + ": wrong chain " + Number(BigInt(chainId))); continue; }
+      return { url, errors };
+    } catch (err) { errors.push(url + ": " + err.message); }
+  }
+  throw new Error("No usable Base RPC. " + errors.join(" | "));
+}
+
+// ---------- rendering ----------
+const banner = document.getElementById("banner");
+function setBanner(text, kind = "", retry = false, deeper = false) {
+  banner.hidden = !text;
+  banner.className = "banner " + kind;
+  banner.textContent = text;
+  if (retry) {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.textContent = "Retry";
+    btn.addEventListener("click", () => load(true));
+    banner.appendChild(btn);
+  }
+  if (deeper) {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.textContent = "Scan deeper";
+    btn.addEventListener("click", async () => {
+      btn.disabled = true;
+      btn.textContent = "Scanning…";
+      try {
+        await recoverPostedAmounts([state.rpc, ...FALLBACK_RPCS.filter(u => u !== state.rpc)], { deeper: true });
+        renderTasks();
+        const missing = state.tasks.filter(t => !state.posted.has(t.id));
+        if (missing.length) setBanner(missing.length + " task(s) still outside the scanned window.", "ok", false, true);
+        else setBanner("");
+      } catch (err) {
+        setBanner("Deeper scan failed: " + err.message, "error", false, true);
+      }
+    });
+    banner.appendChild(btn);
+  }
+}
+
+function renderMeta() {
+  const meta = document.getElementById("meta");
+  meta.replaceChildren();
+  const parts = [
+    ["Contract ", CONTRACT],
+    [" · " + state.version],
+    [" · chain " + CHAIN_ID],
+    state.feeBps !== null ? [" · fee " + (state.feeBps / 100).toFixed(2) + "%"] : null,
+    state.totalEscrowed !== null ? [" · escrowed " + usdc(state.totalEscrowed) + " USDC"] : null,
+    state.blockNumber ? [" · block " + Number(state.blockNumber)] : null
+  ].filter(Boolean);
+  for (const [text] of parts) meta.appendChild(document.createTextNode(text));
+  const link = document.createElement("a");
+  link.href = BASESCAN + "/address/" + CONTRACT;
+  link.textContent = " · BaseScan";
+  link.rel = "noopener";
+  meta.appendChild(link);
+  meta.appendChild(document.createTextNode(" · " + state.tasks.length + " task(s) · updated " + new Date().toLocaleTimeString()));
+}
+
+function counts() {
+  const c = new Map();
+  for (const t of state.tasks) c.set(t.status, (c.get(t.status) || 0) + 1);
+  return c;
+}
+
+function renderChips() {
+  const box = document.getElementById("chips");
+  box.replaceChildren();
+  const c = counts();
+  const openCount = [...c.entries()].filter(([s]) => !TERMINAL.has(s) && s !== "None").reduce((a, [, n]) => a + n, 0);
+  const mk = (label, key, n) => {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "chip";
+    b.setAttribute("aria-pressed", String(state.filter === key));
+    b.append(label);
+    if (n !== null) {
+      const s = document.createElement("span");
+      s.className = "n";
+      s.textContent = String(n);
+      b.appendChild(s);
+    }
+    b.addEventListener("click", () => { state.filter = key; renderChips(); renderTasks(); });
+    return b;
+  };
+  box.appendChild(mk("All", "all", state.tasks.length));
+  box.appendChild(mk("Open work", "open", openCount));
+  for (const s of STATUS.slice(1)) if (c.has(s)) box.appendChild(mk(s, s, c.get(s)));
+}
+
+function renderTasks() {
+  const host = document.getElementById("tasks");
+  host.replaceChildren();
+  const rows = state.tasks.filter(t =>
+    state.filter === "all" ? true :
+    state.filter === "open" ? !TERMINAL.has(t.status) && t.status !== "None" :
+    t.status === state.filter
+  );
+  if (!rows.length) {
+    const p = document.createElement("div");
+    p.className = "banner";
+    p.textContent = "No task matches this filter.";
+    host.appendChild(p);
+    return;
+  }
+  for (const t of rows) {
+    const open = !TERMINAL.has(t.status) && t.status !== "None";
+    const card = document.createElement("article");
+    card.className = "task" + (open ? " open" : "");
+
+    const row1 = document.createElement("div");
+    row1.className = "row1";
+    const id = document.createElement("span");
+    id.className = "tid";
+    id.textContent = "Task " + t.id;
+    const st = document.createElement("span");
+    st.className = "status";
+    st.textContent = t.status;
+    const amt = document.createElement("span");
+    amt.className = "amount";
+    const posted = state.posted.get(t.id);
+    amt.textContent = posted !== undefined ? usdc(posted) + " USDC" : "amount unavailable";
+    if (posted === undefined) amt.title = "The RPC would not return TaskPosted logs for this task.";
+    row1.append(id, st, amt);
+
+    const grid = document.createElement("div");
+    grid.className = "grid";
+    const add = (label, node) => {
+      const d = document.createElement("div");
+      const b = document.createElement("b");
+      b.textContent = label;
+      d.append(b, document.createTextNode(" "), node);
+      grid.appendChild(d);
+    };
+    const a = (text, href, cls) => {
+      const el = document.createElement("a");
+      el.textContent = text;
+      el.href = href;
+      el.rel = "noopener";
+      if (cls) el.className = cls;
+      return el;
+    };
+    const when = new Date(t.deadline * 1000);
+    add("Deadline:", document.createTextNode(
+      (Number.isFinite(t.deadline) && t.deadline > 0 ? when.toISOString().replace(".000Z", " UTC") : "none") + " (" + relTime(t.deadline) + ")"
+    ));
+    if (posted !== undefined && t.escrowRemaining !== BigInt(posted)) {
+      add("Remaining in escrow:", document.createTextNode(usdc(t.escrowRemaining) + " USDC"));
+    }
+    add("Poster:", a(short(t.poster), BASESCAN + "/address/" + t.poster, "mono"));
+    add("Worker:", t.worker === "0x0000000000000000000000000000000000000000"
+      ? document.createTextNode("not assigned yet")
+      : a(short(t.worker), BASESCAN + "/address/" + t.worker, "mono"));
+    add("Spec hash:", document.createTextNode(t.specHash === "0x" + "0".repeat(64) ? "none" : t.specHash));
+    if (state.postTx.has(t.id)) {
+      add("Post tx:", a(short(state.postTx.get(t.id), 10, 8), BASESCAN + "/tx/" + state.postTx.get(t.id), "mono"));
+    }
+    const links = document.createElement("div");
+    links.append(a("BaseScan contract", BASESCAN + "/address/" + CONTRACT, "mono"));
+    grid.appendChild(links);
+
+    card.append(row1, grid);
+    host.appendChild(card);
+  }
+}
+
+// ---------- posted-amount recovery ----------
+// getTask().amount is the escrow still locked, so a settled task reads 0.
+// The TaskPosted event carries what was posted. Every free provider caps
+// eth_getLogs ranges (publicnode: 50,000 blocks) and this contract's history is
+// millions of blocks deep, so we estimate how far back to go from the block
+// timestamps themselves, walk the range once in capped chunks, and cache the
+// result per contract so a reload only asks for the new blocks.
+const CACHE_KEY = "sic-task-board-posted-v2";
+const CHUNK = 50000;
+const MAX_CHUNKS = 90;
+const sleep = (ms) => new Promise(r => setTimeout(r, ms));
+
+function loadCache() {
+  try {
+    const c = JSON.parse(localStorage.getItem(CACHE_KEY) || "null");
+    if (!c || c.contract !== CONTRACT) return null;
+    return c;
+  } catch { return null; }
+}
+
+function saveCache(cache) {
+  try { localStorage.setItem(CACHE_KEY, JSON.stringify(cache)); } catch { /* storage blocked */ }
+}
+
+function applyLogs(logs) {
+  for (const log of logs) {
+    const taskId = Number(toInt(log.topics[1]));
+    if (state.posted.has(taskId)) continue;
+    state.posted.set(taskId, toInt(word(log.data, 0)));
+    state.postTx.set(taskId, log.transactionHash);
+  }
+}
+
+// Walk [from, to] in provider-sized chunks, one request at a time.
+async function scanRange(urls, fromBlock, toBlock, onProgress) {
+  const problems = [];
+  for (const url of urls) {
+    let chunk = CHUNK;
+    let from = fromBlock;
+    let chunks = 0;
+    try {
+      while (from <= toBlock && chunks < MAX_CHUNKS) {
+        const to = Math.min(toBlock, from + chunk - 1);
+        let logs;
+        try {
+          logs = await rpc(url, "eth_getLogs", [{ address: CONTRACT, fromBlock: "0x" + from.toString(16), toBlock: "0x" + to.toString(16), topics: [TOPIC_TASK_POSTED] }]);
+        } catch (err) {
+          const m = /range[: ]+([0-9]+)/i.exec(err.message || "");
+          if (m && Number(m[1]) < chunk) { chunk = Math.max(2000, Number(m[1])); continue; }
+          throw err;
+        }
+        applyLogs(logs);
+        chunks++;
+        from = to + 1;
+        if (onProgress) onProgress(from, toBlock, url);
+        if (chunks % 10 === 0) await sleep(50); // stay well under provider rate limits
+      }
+      return { chunks, reached: from - 1, url };
+    } catch (err) { problems.push(url + ": " + err.message); }
+  }
+  throw new Error(problems.join(" | "));
+}
+
+async function measureBlocksPerSecond(url, headNumber, headTs) {
+  const probe = await rpc(url, "eth_getBlockByNumber", ["0x" + (headNumber - 20000).toString(16), false]);
+  const probeTs = Number(BigInt(probe.timestamp));
+  if (!(headTs > probeTs)) return 5; // fallback: observed ~5 blocks/s on Base in 2026
+  return Math.min(20, Math.max(0.4, 20000 / (headTs - probeTs)));
+}
+
+async function recoverPostedAmounts(urls, options = {}) {
+  const cache = loadCache() || { contract: CONTRACT, scannedFrom: null, scannedTo: 0, amounts: {} };
+  for (const [id, entry] of Object.entries(cache.amounts || {})) {
+    state.posted.set(Number(id), BigInt(entry.amount));
+    if (entry.tx) state.postTx.set(Number(id), entry.tx);
+  }
+
+  const headHex = await rpc(urls[0], "eth_blockNumber", []);
+  const head = Number(BigInt(headHex));
+  const headBlock = await rpc(urls[0], "eth_getBlockByNumber", [headHex, false]);
+  const headTs = Number(BigInt(headBlock.timestamp));
+  const bps = await measureBlocksPerSecond(urls[0], head, headTs);
+
+  const oldest = Math.min(...state.tasks.map(t => t.postedAt).filter(t => t > 0));
+  // 1.15 plus 20k blocks of margin absorbs jitter in block production.
+  const estimated = Number.isFinite(oldest) ? Math.ceil((headTs - oldest) * bps * 1.15) + 20000 : 0;
+  let target = Math.max(0, head - estimated);
+  if (options.deeper && cache.scannedFrom !== null) target = Math.max(0, cache.scannedFrom - Math.ceil((headTs - oldest) * bps * 1.15) - 20000);
+  if (cache.scannedFrom !== null) target = Math.min(target, cache.scannedFrom);
+
+  if (cache.scannedTo >= head - 1 && state.posted.size >= state.tasks.length) {
+    return { requests: 0, cached: true };
+  }
+
+  const from = cache.scannedTo > 0 && cache.scannedTo >= target ? cache.scannedTo + 1 : target;
+  const result = await scanRange(urls, from, head, (done, total) => {
+    const pct = Math.min(100, Math.round(((done - from) / Math.max(1, total - from + 1)) * 100));
+    if (pct % 20 === 0) setBanner("Reading posted amounts from contract logs… " + pct + "%", "ok");
+  });
+
+  cache.scannedFrom = Math.min(cache.scannedFrom === null ? target : cache.scannedFrom, result.reached === head ? target : Math.max(target, from));
+  cache.scannedTo = Math.max(cache.scannedTo || 0, result.reached);
+  cache.amounts = {};
+  for (const [id, amount] of state.posted) cache.amounts[id] = { amount: amount.toString(), tx: state.postTx.get(id) };
+  saveCache(cache);
+  return { requests: result.chunks, bps };
+}
+
+// ---------- load ----------
+let loading = false;
+async function load(force = false) {
+  if (loading) return;
+  loading = true;
+  if (force) { state.posted.clear(); state.postTx.clear(); }
+  setBanner("Reading the contract…", "ok");
+  try {
+    const picked = await pickProvider();
+    const url = picked.url;
+    state.rpc = url;
+    document.getElementById("rpc").value = url;
+
+    const head = await rpcBatch(url, [
+      { method: "eth_blockNumber", params: [] },
+      { method: "eth_call", params: [{ to: CONTRACT, data: SEL.version }, "latest"] },
+      { method: "eth_call", params: [{ to: CONTRACT, data: SEL.feeBps }, "latest"] },
+      { method: "eth_call", params: [{ to: CONTRACT, data: SEL.totalEscrowed }, "latest"] },
+      { method: "eth_call", params: [{ to: CONTRACT, data: SEL.nextTaskId }, "latest"] }
+    ]);
+    const val = (i) => {
+      const r = head[i];
+      if (!r || r.error) throw new RpcError((r && r.error && r.error.message) || "missing response", (r && r.error && r.error.code) || 0, true);
+      return r.result;
+    };
+    state.blockNumber = val(0);
+    state.version = decodeString(val(1)) || "unknown version";
+    state.feeBps = Number(toInt(word(val(2), 0)));
+    state.totalEscrowed = toInt(word(val(3), 0));
+    const nextTaskId = Number(toInt(word(val(4), 0)));
+
+    const ids = [];
+    for (let i = 1; i < nextTaskId; i++) ids.push(i);
+
+    state.tasks = [];
+    for (let i = 0; i < ids.length; i += 40) {
+      const slice = ids.slice(i, i + 40);
+      const res = await rpcBatch(url, slice.map(id => ({ method: "eth_call", params: [{ to: CONTRACT, data: SEL.getTask + hex(id).slice(2) }, "latest"] })));
+      slice.forEach((id, j) => {
+        const r = res[j];
+        if (r && r.result && r.result !== "0x") state.tasks.push(decodeTask(id, r.result));
+      });
+    }
+    state.tasks.sort((a, b) => a.id - b.id);
+
+    renderMeta();
+    renderChips();
+    renderTasks();
+
+    if (!state.posted.size) {
+      setBanner("Reading posted amounts from contract logs…", "ok");
+      try {
+        await recoverPostedAmounts([url, ...FALLBACK_RPCS.filter(u => u !== url)]);
+        const missing = state.tasks.filter(t => !state.posted.has(t.id));
+        if (!missing.length) setBanner("");
+        else if (state.posted.size) setBanner(missing.length + " task(s) were posted outside the scanned log window. Deeper history costs extra RPC calls; statuses and escrow above are unaffected.", "ok", false, true);
+        else setBanner("No TaskPosted logs in the scanned window. Statuses and escrow above are unaffected. Older postings need a deeper scan.", "ok", false, true);
+      } catch (err) {
+        setBanner("Posted amounts unavailable: " + err.message + ". Statuses and remaining escrow above are unaffected.", "");
+      }
+      renderTasks();
+    } else {
+      setBanner("");
+    }
+  } catch (err) {
+    setBanner("Could not read the board: " + err.message, "error", true);
+  } finally {
+    loading = false;
+  }
+}
+
+document.getElementById("rpc").addEventListener("change", (e) => {
+  const url = e.target.value.trim();
+  if (!/^https:\/\//.test(url)) { setBanner("RPC URL must be an https:// endpoint.", "error"); return; }
+  localStorage.setItem("sic-task-board-rpc", url);
+  state.posted.clear();
+  state.postTx.clear();
+  load(true);
+});
+
+window.addEventListener("hashchange", () => {});
+load();
+</script>
+</body>
+</html>
