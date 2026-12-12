@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>SIC Task Board — Read-Only Base Mainnet Escrow Explorer</title>
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <div class="container">
+    <header class="header">
+      <div>
+        <div class="eyebrow">Base Mainnet · Read-Only · No Wallet · No Backend</div>
+        <h1>SIC Escrow Task Board</h1>
+        <p class="subtitle">
+          Live on-chain tasks read directly from
+          <a id="contractLink" href="https://basescan.org/address/0x6a156bb17046cb941b79ac7691b242163f98a472" target="_blank" rel="noreferrer">
+            <code>0x6a156bb17046cb941b79ac7691b242163f98a472</code>
+          </a>
+        </p>
+      </div>
+      <div class="contract-meta" id="contractMeta">
+        <span class="meta-pill" id="versionPill">Version: loading…</span>
+        <span class="meta-pill" id="feePill">Fee: …</span>
+        <span class="meta-pill" id="tvlPill">Escrowed: …</span>
+      </div>
+    </header>
+
+    <section class="rpc-bar card">
+      <div class="rpc-row">
+        <label for="rpcInput">Base Mainnet RPC</label>
+        <input id="rpcInput" type="url" spellcheck="false" placeholder="https://mainnet.base.org" />
+        <button id="reloadBtn" type="button" class="btn-primary">Refresh</button>
+        <button id="resetRpcBtn" type="button" class="btn-secondary">Reset Default</button>
+      </div>
+      <div class="rpc-status" id="rpcStatus">Connecting to Base mainnet…</div>
+    </section>
+
+    <section class="summary-grid" id="summaryGrid">
+      <div class="card stat">
+        <div class="stat-label">Total Tasks</div>
+        <div class="stat-val" id="statTotal">—</div>
+      </div>
+      <div class="card stat stat-open">
+        <div class="stat-label">Open Tasks</div>
+        <div class="stat-val" id="statOpen">—</div>
+      </div>
+      <div class="card stat">
+        <div class="stat-label">In Progress</div>
+        <div class="stat-val" id="statProgress">—</div>
+      </div>
+      <div class="card stat">
+        <div class="stat-label">Paid / Settled</div>
+        <div class="stat-val" id="statPaid">—</div>
+      </div>
+    </section>
+
+    <section class="controls">
+      <div class="filters" id="statusFilters" role="tablist" aria-label="Filter tasks by status"></div>
+      <div class="sort-box">
+        <label for="sortSelect">Sort:</label>
+        <select id="sortSelect">
+          <option value="open-first">Open first, newest ID</option>
+          <option value="id-desc">Task ID (newest first)</option>
+          <option value="id-asc">Task ID (oldest first)</option>
+          <option value="amount-desc">Amount (highest first)</option>
+        </select>
+      </div>
+    </section>
+
+    <div id="errorBanner" class="error-banner hidden" role="alert"></div>
+
+    <main id="taskList" class="task-list" aria-live="polite"></main>
+
+    <footer class="footer">
+      <span>MIT Licensed · Zero tracking · Zero third-party scripts · Direct Base JSON-RPC batching</span>
+      <span>
+        <a href="https://basescan.org/address/0x6a156bb17046cb941b79ac7691b242163f98a472#readContract" target="_blank" rel="noreferrer">Read Contract on BaseScan</a>
+        ·
+        <a href="https://github.com/siccfo/sic-escrow" target="_blank" rel="noreferrer">siccfo/sic-escrow</a>
+      </span>
+    </footer>
+  </div>
+
+  <script type="module" src="./app.js"></script>
+</body>
+</html>
