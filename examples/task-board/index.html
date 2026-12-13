@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>SIC · Task ledger</title>
+<style>
+*{box-sizing:border-box}body{margin:0 auto;padding:36px 5%;max-width:1240px;background:#f4f6fa;color:#152442;font:16px/1.5 system-ui}
+header,nav,section,form{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+h1{font-size:clamp(32px,5vw,56px);letter-spacing:-.05em;margin:24px 0 0}
+small,label,dt{font-size:13px;color:#53647a}a{color:#244ac3;overflow-wrap:anywhere}
+button,input,select{font:inherit;border:1px solid #bdc9db;background:white;padding:8px 14px;border-radius:9px;max-width:100%}
+button,summary,select{cursor:pointer}button{background:#233ede;color:white;border:0}button:disabled{opacity:.55}
+input{flex:auto;min-width:0}summary{color:#244ac3}main{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,430px),1fr));gap:16px;margin:18px 0}
+article{background:white;padding:22px;border-radius:16px;border:1px solid #dce3ee;min-width:0}
+.open{border-top:4px solid #02886d}.open span{background:#cff9e9;color:#00644e}
+span{padding:4px 12px;border-radius:30px;background:#edf0fa;font-weight:600;font-size:14px}
+h2{margin:18px 0 0;font-size:28px}dd{margin:3px 0 12px;overflow-wrap:anywhere;font:14px/1.5 monospace}
+dl{margin-bottom:0}nav{margin-top:28px}p{overflow-wrap:anywhere}footer{border-top:1px solid #cad5e7;padding-top:20px}
+</style>
+<header><strong>SIC　 /　 BASE MAINNET</strong><small>Read only · No wallet required</small></header>
+<h1>Task ledger</h1>
+<small id="snapshot">Connecting to Base…</small>
+<nav><label>Status <select id="filter"><option value="">All statuses</option></select></label>
+<button id="refresh">Refresh</button></nav>
+<p id="notice" role="status"></p>
+<main></main>
+<footer>
+<p><b>SICEscrow v0.3.0</b> · <a id="contract"></a></p>
+<details><summary>RPC settings</summary>
+<form><input aria-label="Public HTTPS Base RPC" type="url" required value="https://mainnet.base.org"><button>Apply</button></form>
+<small>Use a public HTTPS endpoint without credentials. Falls back to Base public RPCs. No settings are stored.</small>
+</details>
+</footer>
+<script src="board.js"></script>
+</html>
