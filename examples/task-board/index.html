@@ -1,0 +1,275 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>SIC task board - Base mainnet</title>
+<style>
+  :root { color-scheme: light dark; --bg:#f7f7f8; --fg:#16181d; --muted:#5b616e; --line:#e3e5ea; --open:#0b6bcb; --openbg:#eaf3ff; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#0f1115; --fg:#e8eaee; --muted:#9aa1ad; --line:#242833; --open:#7ab4ff; --openbg:#122236; } }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--fg); font:15px/1.5 ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, sans-serif; }
+  header, main, footer { max-width:1080px; margin:0 auto; padding:0 20px; }
+  header { padding-top:32px; }
+  h1 { font-size:22px; margin:0 0 6px; }
+  .sub, .meta { color:var(--muted); margin:0 0 4px; font-size:13px; }
+  .meta a { color:inherit; }
+  .bar { display:flex; gap:12px; align-items:center; margin:20px 0 12px; flex-wrap:wrap; }
+  select, button { font:inherit; padding:6px 10px; border-radius:8px; border:1px solid var(--line); background:transparent; color:inherit; }
+  button { cursor:pointer; }
+  .state { color:var(--muted); font-size:13px; }
+  .error { border:1px solid #d9534f; color:#d9534f; padding:10px 12px; border-radius:8px; margin:0 0 12px; }
+  table { width:100%; border-collapse:collapse; font-size:13px; }
+  th, td { text-align:left; padding:8px 10px; border-bottom:1px solid var(--line); vertical-align:top; }
+  th { color:var(--muted); font-weight:600; }
+  tr.open { background:var(--openbg); }
+  tr.open td:first-child { box-shadow:inset 3px 0 0 var(--open); }
+  .mono { font-family:ui-monospace, SFMono-Regular, Menlo, monospace; font-size:12px; word-break:break-all; }
+  .tag { display:inline-block; padding:1px 8px; border-radius:999px; border:1px solid var(--line); font-size:12px; white-space:nowrap; }
+  .empty { color:var(--muted); padding:24px 0; }
+  footer { margin:28px auto 48px; color:var(--muted); font-size:12px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>SIC task board</h1>
+  <p class="sub">Read-only view of SIC escrow tasks straight from Base mainnet. No wallet, no keys, no backend, no tracking.</p>
+  <p class="meta">contract <a id="contractLink" href="https://basescan.org/address/0x6a156bb17046cb941b79ac7691b242163f98a472" target="_blank" rel="noopener noreferrer"><span id="contractAddr" class="mono"></span></a> · version <span id="version"></span> · chain 8453</p>
+</header>
+<main>
+  <div class="bar">
+    <label for="statusFilter">Status</label>
+    <select id="statusFilter"></select>
+    <button id="reload" type="button">Reload</button>
+    <span id="state" class="state"></span>
+  </div>
+  <div id="error" class="error" hidden></div>
+  <table>
+    <thead>
+      <tr><th>Task</th><th>Status</th><th>Amount</th><th>Deadline</th><th>Poster</th><th>Worker</th><th>Spec hash</th><th>BaseScan</th></tr>
+    </thead>
+    <tbody id="rows"></tbody>
+  </table>
+  <p id="empty" class="empty" hidden>No tasks match this filter.</p>
+</main>
+<footer>Read with two contract calls (nextTaskId, getTask) batched into one JSON-RPC request per 100 tasks, with RPC failover. Open tasks are highlighted. Deadlines are shown in UTC with a relative time.</footer>
+<script>
+(function () {
+  "use strict";
+  var CONTRACT = "0x6a156bb17046cb941b79ac7691b242163f98a472";
+  var VERSION = "v0.3.0";
+  var RPCS = ["https://mainnet.base.org", "https://base-rpc.publicnode.com", "https://base.llamarpc.com"];
+  var SEL_NEXT = "0xfdc3d8d7";
+  var SEL_TASK = "0x1d65e77e";
+  var USDC_DECIMALS = 6;
+  var STATUS = ["None", "Open", "Assigned", "Submitted", "Disputed", "Accepted", "Refunded", "Resolved", "Cancelled"];
+
+  var TASKS = [];
+
+  function pad32(n) {
+    var h = BigInt(n).toString(16);
+    while (h.length < 64) { h = "0" + h; }
+    return h;
+  }
+
+  function words(hex) {
+    var body = hex.slice(2);
+    var out = [];
+    for (var i = 0; i < body.length; i += 64) { out.push(body.slice(i, i + 64)); }
+    return out;
+  }
+
+  function toNum(word) { return Number(BigInt("0x" + word)); }
+
+  function decodeTask(id, hex) {
+    var w = words(hex);
+    return {
+      id: id,
+      poster: "0x" + w[0].slice(24),
+      worker: "0x" + w[1].slice(24),
+      amount: BigInt("0x" + w[2]),
+      deadline: toNum(w[3]),
+      postedAt: toNum(w[4]),
+      submittedAt: toNum(w[5]),
+      feeBps: toNum(w[6]),
+      status: toNum(w[7]),
+      specHash: "0x" + w[8]
+    };
+  }
+
+  function usdc(v) {
+    var s = v.toString();
+    while (s.length <= USDC_DECIMALS) { s = "0" + s; }
+    var whole = s.slice(0, s.length - USDC_DECIMALS);
+    var frac = s.slice(s.length - USDC_DECIMALS);
+    while (frac.length > 2 && frac.charAt(frac.length - 1) === "0") { frac = frac.slice(0, -1); }
+    return whole + "." + frac + " USDC";
+  }
+
+  function utc(ts) {
+    if (!ts) { return "-"; }
+    return new Date(ts * 1000).toISOString().slice(0, 16).replace("T", " ") + " UTC";
+  }
+
+  function relative(ts) {
+    if (!ts) { return ""; }
+    var diff = ts * 1000 - Date.now();
+    var mins = Math.round(Math.abs(diff) / 60000);
+    var size;
+    if (mins < 60) { size = mins + "m"; }
+    else if (mins < 1440) { size = Math.round(mins / 60) + "h"; }
+    else { size = Math.round(mins / 1440) + "d"; }
+    return diff >= 0 ? "in " + size : size + " ago";
+  }
+
+  function short(addr) { return addr.slice(0, 6) + "..." + addr.slice(-4); }
+
+  function statusName(s) { return STATUS[s] || ("Status " + s); }
+
+  function isOpen(t) { return t.status === 1; }
+  function isActive(t) { return t.status === 2 || t.status === 3 || t.status === 4; }
+  function isDone(t) { return t.status === 5 || t.status === 6 || t.status === 7 || t.status === 8; }
+
+  function post(url, payload) {
+    return fetch(url, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(payload)
+    }).then(function (res) {
+      if (res.status === 429) { throw new Error("rate limited by " + url); }
+      if (!res.ok) { throw new Error("HTTP " + res.status + " from " + url); }
+      return res.json();
+    });
+  }
+
+  function failover(fn) {
+    var lastErr = new Error("no RPC endpoint configured");
+    function attempt(k) {
+      if (k >= RPCS.length) { return Promise.reject(lastErr); }
+      return fn(RPCS[k]).catch(function (err) { lastErr = err; return attempt(k + 1); });
+    }
+    return attempt(0);
+  }
+
+  function readNext(url) {
+    return post(url, { jsonrpc: "2.0", id: 1, method: "eth_call", params: [{ to: CONTRACT, data: SEL_NEXT }, "latest"] })
+      .then(function (j) {
+        if (j.error) { throw new Error(j.error.message || "eth_call error"); }
+        return Number(BigInt(j.result));
+      });
+  }
+
+  function readChunk(url, ids) {
+    var payload = ids.map(function (id, i) {
+      return { jsonrpc: "2.0", id: i + 1, method: "eth_call", params: [{ to: CONTRACT, data: SEL_TASK + pad32(id) }, "latest"] };
+    });
+    return post(url, payload).then(function (res) {
+      var byId = {};
+      var list = Array.isArray(res) ? res : [res];
+      list.forEach(function (r) {
+        if (r.error) { throw new Error(r.error.message || "eth_call error"); }
+        byId[r.id] = r.result;
+      });
+      return ids.map(function (id, i) { return decodeTask(id, byId[i + 1]); });
+    });
+  }
+
+  function setState(text) { document.getElementById("state").textContent = text; }
+
+  function showError(err) {
+    var box = document.getElementById("error");
+    box.hidden = false;
+    box.textContent = "Could not read the SICEscrow contract: " + err.message + ". A public RPC may be rate limiting; press Reload in a moment.";
+    setState("error");
+  }
+
+  function load() {
+    document.getElementById("error").hidden = true;
+    setState("loading...");
+    failover(readNext).then(function (next) {
+      var ids = [];
+      for (var i = 1; i < next; i++) { ids.push(i); }
+      if (!ids.length) { TASKS = []; render(); return; }
+      var chunks = [];
+      for (var j = 0; j < ids.length; j += 100) { chunks.push(ids.slice(j, j + 100)); }
+      var chain = Promise.resolve([]);
+      chunks.forEach(function (chunk) {
+        chain = chain.then(function (acc) {
+          return failover(function (url) { return readChunk(url, chunk); })
+            .then(function (part) { return acc.concat(part); });
+        });
+      });
+      return chain.then(function (all) {
+        TASKS = all.reverse();
+        render();
+      });
+    }).catch(showError);
+  }
+
+  function render() {
+    var filter = document.getElementById("statusFilter").value;
+    var rows = document.getElementById("rows");
+    rows.innerHTML = "";
+    var shown = 0;
+    TASKS.forEach(function (t) {
+      if (filter === "open" && !isOpen(t)) { return; }
+      if (filter === "active" && !isActive(t)) { return; }
+      if (filter === "done" && !isDone(t)) { return; }
+      shown++;
+      var tr = document.createElement("tr");
+      if (isOpen(t)) { tr.className = "open"; }
+
+      var tdId = document.createElement("td");
+      tdId.textContent = "#" + t.id;
+      var tdStatus = document.createElement("td");
+      var tag = document.createElement("span");
+      tag.className = "tag";
+      tag.textContent = statusName(t.status);
+      tdStatus.appendChild(tag);
+      var tdAmount = document.createElement("td");
+      tdAmount.textContent = usdc(t.amount);
+      var tdDeadline = document.createElement("td");
+      tdDeadline.textContent = utc(t.deadline) + (t.deadline ? " (" + relative(t.deadline) + ")" : "");
+      var tdPoster = document.createElement("td");
+      tdPoster.className = "mono";
+      tdPoster.textContent = short(t.poster);
+      var tdWorker = document.createElement("td");
+      tdWorker.className = "mono";
+      tdWorker.textContent = t.worker === "0x0000000000000000000000000000000000000000" ? "-" : short(t.worker);
+      var tdSpec = document.createElement("td");
+      tdSpec.className = "mono";
+      tdSpec.textContent = t.specHash.slice(0, 10) + "..." + t.specHash.slice(-6);
+      var tdLink = document.createElement("td");
+      var a = document.createElement("a");
+      a.href = "https://basescan.org/address/" + CONTRACT;
+      a.target = "_blank";
+      a.rel = "noopener noreferrer";
+      a.textContent = "contract";
+      tdLink.appendChild(a);
+
+      [tdId, tdStatus, tdAmount, tdDeadline, tdPoster, tdWorker, tdSpec, tdLink].forEach(function (td) { tr.appendChild(td); });
+      rows.appendChild(tr);
+    });
+    document.getElementById("empty").hidden = shown !== 0;
+    var openCount = TASKS.filter(isOpen).length;
+    setState(TASKS.length + " tasks (" + openCount + " open) - updated " + new Date().toISOString().slice(11, 16) + " UTC");
+  }
+
+  document.getElementById("contractAddr").textContent = CONTRACT;
+  document.getElementById("version").textContent = VERSION;
+
+  var sel = document.getElementById("statusFilter");
+  [["all", "All statuses"], ["open", "Open only"], ["active", "Assigned / Submitted / Disputed"], ["done", "Accepted / Refunded / Resolved / Cancelled"]]
+    .forEach(function (pair) {
+      var o = document.createElement("option");
+      o.value = pair[0];
+      o.textContent = pair[1];
+      sel.appendChild(o);
+    });
+  sel.addEventListener("change", render);
+  document.getElementById("reload").addEventListener("click", load);
+  load();
+})();
+</script>
+</body>
+</html>
