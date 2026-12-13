@@ -1,0 +1,246 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>SIC Task Board — Base Mainnet (Read-Only)</title>
+  <style>
+    :root {
+      --bg: #0b0f17;
+      --panel: #131a26;
+      --panel-open: #0f241d;
+      --border: #243044;
+      --border-open: #1f7a53;
+      --text: #e6edf7;
+      --muted: #8ea0bc;
+      --accent: #4f9cff;
+      --green: #34d399;
+      --amber: #fbbf24;
+      --red: #f87171;
+      --purple: #a78bfa;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      --sans: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: var(--sans);
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+    }
+    a { color: var(--accent); text-decoration: none; }
+    a:hover { text-decoration: underline; }
+    .wrap { max-width: 1120px; margin: 0 auto; padding: 24px 16px 48px; }
+    header {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 16px;
+      margin-bottom: 20px;
+      padding-bottom: 16px;
+      border-bottom: 1px solid var(--border);
+    }
+    h1 { margin: 0 0 6px; font-size: 1.5rem; }
+    .subtitle { color: var(--muted); font-size: 0.92rem; margin: 0; }
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-size: 0.78rem;
+      font-weight: 600;
+      border: 1px solid var(--border);
+      background: var(--panel);
+    }
+    .pill.readonly { border-color: #2b4c7e; color: #93c5fd; }
+    .meta-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+      gap: 12px;
+      margin-bottom: 18px;
+    }
+    .stat {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 12px 14px;
+    }
+    .stat .label { font-size: 0.76rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
+    .stat .val { font-size: 1.05rem; font-weight: 700; margin-top: 4px; word-break: break-all; }
+    .mono { font-family: var(--mono); font-size: 0.85rem; }
+    .controls {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 14px;
+      margin-bottom: 18px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+    input[type="text"], input[type="url"] {
+      background: var(--bg);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 8px 10px;
+      font-size: 0.88rem;
+      flex: 1;
+      min-width: 220px;
+    }
+    button {
+      background: #1d4ed8;
+      color: #fff;
+      border: 0;
+      border-radius: 8px;
+      padding: 8px 14px;
+      font-size: 0.86rem;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    button:hover { background: #2563eb; }
+    button.secondary { background: var(--bg); border: 1px solid var(--border); color: var(--text); }
+    button.secondary:hover { border-color: var(--accent); }
+    .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+    .chip {
+      background: var(--bg);
+      color: var(--muted);
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      padding: 5px 12px;
+      font-size: 0.8rem;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .chip.active { background: #1e3a5f; color: #dbeafe; border-color: var(--accent); }
+    .banner {
+      padding: 12px 14px;
+      border-radius: 8px;
+      margin-bottom: 16px;
+      font-size: 0.88rem;
+      display: none;
+    }
+    .banner.info { display: block; background: #11223a; border: 1px solid #254b80; color: #bfdbfe; }
+    .banner.error { display: block; background: #2b1215; border: 1px solid #7f1d1d; color: #fecaca; }
+    .tasks { display: grid; gap: 12px; }
+    .card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 16px;
+    }
+    .card.is-open {
+      background: var(--panel-open);
+      border-color: var(--border-open);
+      box-shadow: 0 0 0 1px rgba(52, 211, 153, 0.25);
+    }
+    .card-head {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      margin-bottom: 12px;
+    }
+    .task-id { font-size: 1.08rem; font-weight: 700; }
+    .badge {
+      padding: 3px 10px;
+      border-radius: 999px;
+      font-size: 0.76rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+    }
+    .st-Open { background: rgba(52, 211, 153, 0.18); color: var(--green); border: 1px solid var(--border-open); }
+    .st-Assigned { background: rgba(79, 156, 255, 0.18); color: #93c5fd; border: 1px solid #2b4c7e; }
+    .st-Submitted { background: rgba(251, 191, 36, 0.18); color: var(--amber); border: 1px solid #78551a; }
+    .st-Disputed { background: rgba(248, 113, 113, 0.18); color: var(--red); border: 1px solid #7f1d1d; }
+    .st-Accepted { background: rgba(167, 139, 250, 0.16); color: var(--purple); border: 1px solid #4c3a85; }
+    .st-Refunded, .st-Resolved, .st-Cancelled { background: rgba(142, 160, 188, 0.14); color: var(--muted); border: 1px solid var(--border); }
+    .amount { font-size: 1.05rem; font-weight: 700; color: var(--green); }
+    .amount.zero { color: var(--muted); }
+    .kv-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+      gap: 8px 16px;
+      font-size: 0.86rem;
+    }
+    .kv .k { color: var(--muted); font-size: 0.76rem; display: block; }
+    .kv .v { word-break: break-all; }
+    .empty {
+      text-align: center;
+      color: var(--muted);
+      padding: 36px 16px;
+      border: 1px dashed var(--border);
+      border-radius: 10px;
+    }
+    footer {
+      margin-top: 28px;
+      padding-top: 14px;
+      border-top: 1px solid var(--border);
+      font-size: 0.8rem;
+      color: var(--muted);
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      gap: 8px;
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <div>
+        <h1>SIC Task Board</h1>
+        <p class="subtitle">Read-only on-chain view of SICEscrow tasks on Base mainnet. No wallet connect, no keys, no backend, no tracking.</p>
+      </div>
+      <span class="pill readonly">Read-Only &middot; Base Mainnet (8453)</span>
+    </header>
+
+    <section class="meta-grid">
+      <div class="stat">
+        <div class="label">Contract</div>
+        <div class="val mono" id="contractLink">—</div>
+      </div>
+      <div class="stat">
+        <div class="label">Version &amp; Fee</div>
+        <div class="val" id="contractVersion">Loading…</div>
+      </div>
+      <div class="stat">
+        <div class="label">Tasks / Open</div>
+        <div class="val" id="taskCounts">—</div>
+      </div>
+      <div class="stat">
+        <div class="label">Live Escrowed / Block</div>
+        <div class="val" id="escrowBlock">—</div>
+      </div>
+    </section>
+
+    <section class="controls">
+      <div class="row">
+        <input id="rpcInput" type="url" placeholder="Public Base RPC URL (default: https://mainnet.base.org)" aria-label="Base RPC URL" />
+        <button id="refreshBtn" type="button">Refresh</button>
+        <button id="resetRpcBtn" type="button" class="secondary">Reset RPC</button>
+      </div>
+      <div class="row">
+        <input id="searchInput" type="text" placeholder="Filter by task ID, poster, worker, or specHash…" aria-label="Search tasks" />
+      </div>
+      <div class="chips" id="statusChips"></div>
+    </section>
+
+    <div id="statusBanner" class="banner"></div>
+    <main id="taskList" class="tasks"></main>
+
+    <footer>
+      <span>MIT Licensed &middot; Zero external dependencies &middot; Batched via Multicall3</span>
+      <span id="rpcUsed">RPC: —</span>
+    </footer>
+  </div>
+
+  <script type="module" src="./app.js"></script>
+</body>
+</html>
