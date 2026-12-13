@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>SIC Task Board — SICEscrow on Base</title>
+    <meta name="description" content="Read-only view of SIC escrow tasks on Base mainnet. No wallet, no API keys, no backend." />
+    <link rel="stylesheet" href="./assets/styles.css" />
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="wrap">
+        <div class="brand">
+          <h1>SIC Task Board</h1>
+          <p class="tagline">
+            Every task in the live SICEscrow contract on Base mainnet, read straight from chain — no wallet
+            connection, no keys, no backend.
+          </p>
+        </div>
+        <dl class="meta" aria-label="Contract metadata">
+          <div>
+            <dt>Contract</dt>
+            <dd><a id="meta-contract" class="mono" href="#" target="_blank" rel="noopener noreferrer">0x…</a></dd>
+          </div>
+          <div>
+            <dt>Version</dt>
+            <dd id="meta-version" class="mono">—</dd>
+          </div>
+          <div>
+            <dt>Chain</dt>
+            <dd id="meta-chain" class="mono">—</dd>
+          </div>
+          <div>
+            <dt>Escrowed now</dt>
+            <dd><a id="meta-usdc" class="mono" href="#" target="_blank" rel="noopener noreferrer">—</a></dd>
+          </div>
+          <div>
+            <dt>Review window</dt>
+            <dd id="meta-window" class="mono">—</dd>
+          </div>
+          <div>
+            <dt>Per-task cap</dt>
+            <dd id="meta-cap" class="mono">—</dd>
+          </div>
+        </dl>
+      </div>
+    </header>
+
+    <main class="wrap">
+      <div id="error-banner" class="banner" hidden></div>
+
+      <section class="controls" aria-label="Filter and reload">
+        <label>
+          <span>Status</span>
+          <select id="filter-status">
+            <option value="All">All</option>
+          </select>
+        </label>
+        <label class="grow">
+          <span>Search</span>
+          <input id="search" type="search" placeholder="task id, address or spec hash" autocomplete="off" />
+        </label>
+        <button id="reload" type="button">Reload</button>
+      </section>
+
+      <section class="summary" aria-live="polite">
+        <p id="status-line" data-tone="muted">Starting…</p>
+        <p class="counts">
+          <span><strong id="count-total">0</strong> tasks</span>
+          <span><strong id="count-open">0</strong> open or assigned</span>
+          <span>updated <span id="loaded-at">—</span></span>
+        </p>
+      </section>
+
+      <section class="board" aria-label="Tasks">
+        <table>
+          <thead>
+            <tr>
+              <th scope="col">ID</th>
+              <th scope="col">Status</th>
+              <th scope="col" class="num">Amount</th>
+              <th scope="col">Deadline (UTC)</th>
+              <th scope="col">Relative</th>
+              <th scope="col">Poster</th>
+              <th scope="col">Worker</th>
+              <th scope="col">Spec hash</th>
+              <th scope="col">Explorer</th>
+            </tr>
+          </thead>
+          <tbody id="rows">
+            <tr><td colspan="9" class="empty">Loading tasks from Base mainnet…</td></tr>
+          </tbody>
+        </table>
+      </section>
+    </main>
+
+    <footer class="wrap">
+      <p>
+        MIT licensed. No analytics, no cookies, no third-party scripts — the page only talks to the public RPC
+        endpoints listed in <code>assets/rpc.mjs</code>. Override one with
+        <code>?rpc=https://your-endpoint</code>.
+      </p>
+      <p class="mono small">
+        Contract <span id="footer-contract">0x6a156bb17046cb941b79ac7691b242163f98a472</span> · USDC
+        0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913
+      </p>
+    </footer>
+
+    <script type="module" src="./assets/board.mjs"></script>
+  </body>
+</html>
