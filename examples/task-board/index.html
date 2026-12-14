@@ -35,6 +35,10 @@
         button.filter-btn { background: var(--card-bg); color: var(--text-muted); border: 1px solid var(--border); padding: 0.5rem 1rem; border-radius: 6px; cursor: pointer; transition: all 0.2s; font-size: 0.9rem; }
         button.filter-btn.active, button.filter-btn:hover { background: var(--accent); color: white; border-color: var(--accent); }
         
+        .search-export { display: flex; gap: 0.75rem; flex-wrap: wrap; align-items: center; }
+        input[type="text"] { background: var(--card-bg); color: var(--text); border: 1px solid var(--border); padding: 0.5rem 1rem; border-radius: 6px; font-size: 0.9rem; width: 220px; outline: none; }
+        input[type="text"]:focus { border-color: var(--accent); }
+
         .actions { display: flex; gap: 0.5rem; align-items: center; }
         select, button.action-btn { background: var(--card-bg); color: var(--text); border: 1px solid var(--border); padding: 0.5rem 1rem; border-radius: 6px; cursor: pointer; font-size: 0.9rem; }
         button.action-btn:hover { background: var(--card-hover); }
@@ -92,7 +96,7 @@
                     <option value="https://base.llamarpc.com">RPC: llamarpc.com</option>
                     <option value="https://1rpc.io/base">RPC: 1rpc.io</option>
                 </select>
-                <button class="action-btn" id="refresh-btn" onclick="loadTasks()">↻ Refresh</button>
+                <button class="action-btn" id="refresh-btn" onclick="loadTasks(true)">↻ Refresh</button>
             </div>
         </header>
 
@@ -106,6 +110,10 @@
                 <button class="filter-btn" data-filter="5" onclick="setFilter('5')">Accepted</button>
                 <button class="filter-btn" data-filter="7" onclick="setFilter('7')">Resolved</button>
                 <button class="filter-btn" data-filter="6,8,9" onclick="setFilter('closed')">Closed/Refunded</button>
+            </div>
+            <div class="search-export">
+                <input type="text" id="search-input" placeholder="Search ID, address, hash..." oninput="renderTasks()">
+                <button class="action-btn" onclick="exportJSON()" title="Export Tasks as JSON">📥 Export JSON</button>
             </div>
         </div>
 
@@ -164,19 +172,6 @@
         }
 
         function parseTask(hexData) {
-            // Task struct layout (32 bytes per slot):
-            // 0: poster (address)
-            // 1: worker (address)
-            // 2: amount (uint256)
-            // 3: deadline (uint64)
-            // 4: postedAt (uint64)
-            // 5: submittedAt (uint64)
-            // 6: feeBpsSnapshot (uint16)
-            // 7: status (uint8)
-            // 8: specHash (bytes32)
-            // 9: resultHash (bytes32)
-            // 10: disputeReasonHash (bytes32)
-            
             const clean = hexData.startsWith('0x') ? hexData.slice(2) : hexData;
             const getSlot = (i) => '0x' + clean.slice(i * 64, (i + 1) * 64);
 
@@ -195,7 +190,7 @@
             };
         }
 
-        async function loadTasks() {
+        async function loadTasks(forceRefresh = false) {
             const grid = document.getElementById('task-grid');
             const blockInfo = document.getElementById('block-info');
             grid.innerHTML = '<div class="loading">Fetching latest block and task count...</div>';
@@ -204,6 +199,23 @@
                 const blockNumberHex = await rpcCall('eth_blockNumber', []);
                 const blockNum = Number(parseHexUint(blockNumberHex));
                 blockInfo.textContent = `Block: #${blockNum.toLocaleString()}`;
+
+                // Check sessionStorage cache
+                const cacheKey = `sic_tasks_${blockNum}`;
+                if (!forceRefresh) {
+                    const cached = sessionStorage.getItem(cacheKey);
+                    if (cached) {
+                        try {
+                            allTasks = JSON.parse(cached, (_, v) => typeof v === 'string' && /^\d+n?$/.test(v) && v.length > 15 ? BigInt(v) : v);
+                            // Convert amount strings back to BigInt
+                            allTasks = allTasks.map(t => ({ ...t, amount: BigInt(t.amount) }));
+                            renderTasks();
+                            return;
+                        } catch (e) {
+                            console.warn('Cache parse failed, fetching fresh:', e);
+                        }
+                    }
+                }
 
                 // nextTaskId() selector: 0xd41103c3
                 const nextIdResult = await rpcCall('eth_call', [{
@@ -220,8 +232,6 @@
                 allTasks = [];
                 const maxId = nextId - 1;
 
-                // Batch fetch getTask for each ID
-                // getTask(uint256) selector: 0x8354c435
                 const batchCalls = [];
                 for (let id = 1; id <= maxId; id++) {
                     const idHex = id.toString(16).padStart(64, '0');
@@ -234,7 +244,6 @@
                     });
                 }
 
-                // Execute batch JSON-RPC request
                 const selectedRpc = document.getElementById('rpc-select').value;
                 const res = await fetch(selectedRpc, {
                     method: 'POST',
@@ -252,6 +261,14 @@
                             console.error(`Failed to parse task ${r.id}:`, e);
                         }
                     }
+                }
+
+                // Save to sessionStorage (serialize BigInt as string)
+                try {
+                    const cacheable = allTasks.map(t => ({ ...t, amount: t.amount.toString() }));
+                    sessionStorage.setItem(cacheKey, JSON.stringify(cacheable));
+                } catch (e) {
+                    console.warn('Failed to cache tasks:', e);
                 }
 
                 renderTasks();
@@ -275,19 +292,33 @@
 
         function renderTasks() {
             const grid = document.getElementById('task-grid');
+            const searchQuery = document.getElementById('search-input').value.toLowerCase().trim();
             
             let filtered = allTasks;
+            
+            // Status filter
             if (currentFilter !== 'all') {
                 if (currentFilter === 'closed') {
-                    filtered = allTasks.filter(t => [6, 8, 9].includes(t.status));
+                    filtered = filtered.filter(t => [6, 8, 9].includes(t.status));
                 } else {
                     const statusNum = Number(currentFilter);
-                    filtered = allTasks.filter(t => t.status === statusNum);
+                    filtered = filtered.filter(t => t.status === statusNum);
                 }
             }
 
+            // Search filter
+            if (searchQuery) {
+                filtered = filtered.filter(t => 
+                    t.id.toString().includes(searchQuery) ||
+                    t.poster.toLowerCase().includes(searchQuery) ||
+                    t.worker.toLowerCase().includes(searchQuery) ||
+                    t.specHash.toLowerCase().includes(searchQuery) ||
+                    t.resultHash.toLowerCase().includes(searchQuery)
+                );
+            }
+
             if (filtered.length === 0) {
-                grid.innerHTML = '<div class="empty">No tasks matching the selected filter.</div>';
+                grid.innerHTML = '<div class="empty">No tasks matching your search or filter.</div>';
                 return;
             }
 
@@ -339,6 +370,37 @@
                     </div>
                 `;
             }).join('');
+        }
+
+        function exportJSON() {
+            if (!allTasks || allTasks.length === 0) {
+                alert('No tasks loaded to export.');
+                return;
+            }
+            const exportData = allTasks.map(t => ({
+                id: t.id,
+                poster: t.poster,
+                worker: t.worker,
+                amountUsdc: Number(t.amount) / 1e6,
+                amountBaseUnits: t.amount.toString(),
+                deadline: t.deadline,
+                deadlineUtc: new Date(t.deadline * 1000).toUTCString(),
+                postedAt: t.postedAt,
+                submittedAt: t.submittedAt,
+                feeBpsSnapshot: t.feeBpsSnapshot,
+                status: STATUS_NAMES[t.status] || t.status,
+                specHash: t.specHash,
+                resultHash: t.resultHash,
+                disputeReasonHash: t.disputeReasonHash
+            }));
+
+            const blob = new Blob([JSON.stringify(exportData, null, 2)], { type: 'application/json' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = `sic-escrow-tasks-${Date.now()}.json`;
+            a.click();
+            URL.revokeObjectURL(url);
         }
 
         // Initial load
