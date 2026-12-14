@@ -16,6 +16,8 @@ Amounts in the tools are base units unless the argument is named `amountUsdc`. U
 
 The server also refuses a task above `SIC_MCP_MAX_TASK_USDC` (default 5 USDC). That limit is in the MCP server. The contract itself still allows up to 100 USDC per task.
 
+`sic list` shows the *settleable* amount: a task that has already been accepted reports `0`, even though its original amount is recorded in the `TaskPosted` event. Compare against the issue text or `TaskPosted` logs, not the `list` column, to confirm a bounty's locked amount.
+
 `sic_submit` and `sic_dispute` hash the text you pass with keccak256. Pass a `0x` plus 64 hex characters instead to submit a hash you computed yourself.
 
 ## Set up
@@ -25,11 +27,11 @@ cd sdk
 npm install
 ```
 
-Try it on a local Anvil or on Base Sepolia before Base mainnet. `README.md` shows how to deploy locally (`script/demo.sh`) and on Base Sepolia.
+Try it on a local Anvil or on Base Sepolia before Base mainnet. `README.md` shows how to deploy on Base Sepolia. `script/demo.sh` deploys locally on Anvil (POSIX shells only — it uses `/dev/tcp`, `trap`, `kill`, and `/tmp`). Windows users: there is no `.ps1` equivalent yet; point `SIC_RPC_URL` at your own Anvil (default `http://127.0.0.1:8545`).
 
 | Network | `SIC_RPC_URL` | `SIC_USDC_ADDRESS` | Extra |
 | --- | --- | --- | --- |
-| Local Anvil (31337) | `http://127.0.0.1:18545` | the `MockUSDC` your deploy printed | `SIC_ESCROW_ADDRESS` from the deploy log |
+| Local Anvil (31337) | `http://127.0.0.1:18545` (`script/demo.sh`); if you start your own `anvil`, use `http://127.0.0.1:8545` | the `MockUSDC` your deploy printed | `SIC_ESCROW_ADDRESS` from the deploy log |
 | Base Sepolia (84532) | a Base Sepolia RPC | `0x036CbD53842c5426634e7929541eC2318f3dCF7e` | `SIC_ESCROW_ADDRESS` from your deploy |
 | Base mainnet (8453) | `https://mainnet.base.org` | `0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913` | `SIC_ESCROW_ADDRESS=0x6a156bb17046cb941b79ac7691b242163f98a472` and `SIC_MAINNET=true` |
 
