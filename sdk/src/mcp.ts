@@ -205,6 +205,9 @@ async function preparePost(input: {
   const amount = parseAmount(input, decimals);
   const deadline = parseDeadline(input);
   const specHash = requirePayloadHash(input.spec, "spec");
+  if (!input.spec || !input.spec.trim()) {
+    throw new Error("spec must not be empty or whitespace only.");
+  }
   const worker = input.worker === undefined ? undefined : validateWorkerAddress(input.worker, client?.account);
   const limit = spendLimitBaseUnits(decimals);
   const config = await reader.readConfig();

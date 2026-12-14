@@ -418,4 +418,17 @@ test("inSeconds preserves precision above MAX_SAFE_INTEGER", async () => {
   assert.ok(got >= beforeSec + BigInt(largeSeconds));
   assert.ok(got <= afterSec + BigInt(largeSeconds));
 });
+
+test("sic_post_task rejects an empty spec even in a dry run", async () => {
+  delete process.env.SIC_MCP_ALLOW_WRITES;
+  const client = await connectServer();
+  const refused = textOf(
+    await client.callTool({
+      name: "sic_post_task",
+      arguments: { amount: "1000000", inSeconds: "3600", spec: "   " },
+    }),
+  );
+  assert.equal(refused.isError, true, refused.raw);
+  assert.match(refused.raw, /spec must not be empty/);
+});
 });
