@@ -25,7 +25,7 @@ cd sdk
 npm install
 ```
 
-Try it on a local Anvil or on Base Sepolia before Base mainnet. `README.md` shows how to deploy locally (`script/demo.sh`) and on Base Sepolia.
+Try it on a local Anvil or on Base Sepolia before Base mainnet. See `examples/agent-demo/` for a fully runnable two-agent demo script, and `README.md` for local and testnet deployment instructions.
 
 | Network | `SIC_RPC_URL` | `SIC_USDC_ADDRESS` | Extra |
 | --- | --- | --- | --- |
