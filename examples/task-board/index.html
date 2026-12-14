@@ -18,9 +18,22 @@
             --warning: #f59e0b;
             --danger: #ef4444;
             --open-bg: rgba(59, 130, 246, 0.08);
+            --modal-bg: rgba(0, 0, 0, 0.7);
+        }
+        [data-theme="light"] {
+            --bg: #f9fafb;
+            --card-bg: #ffffff;
+            --card-hover: #f3f4f6;
+            --text: #111827;
+            --text-muted: #6b7280;
+            --border: #e5e7eb;
+            --accent: #2563eb;
+            --accent-hover: #1d4ed8;
+            --open-bg: rgba(37, 99, 235, 0.05);
+            --modal-bg: rgba(0, 0, 0, 0.5);
         }
         * { box-sizing: border-box; margin: 0; padding: 0; font-family: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; }
-        body { background-color: var(--bg); color: var(--text); min-height: 100vh; padding: 2rem 1rem; }
+        body { background-color: var(--bg); color: var(--text); min-height: 100vh; padding: 2rem 1rem; transition: background 0.2s, color 0.2s; }
         .container { max-width: 1200px; margin: 0 auto; }
         header { display: flex; flex-direction: column; gap: 1rem; margin-bottom: 2rem; border-bottom: 1px solid var(--border); padding-bottom: 1.5rem; }
         @media(min-width: 768px) { header { flex-direction: row; justify-content: space-between; align-items: center; } }
@@ -44,13 +57,13 @@
         input[type="text"] { background: var(--card-bg); color: var(--text); border: 1px solid var(--border); padding: 0.5rem 1rem; border-radius: 6px; font-size: 0.9rem; width: 200px; outline: none; }
         input[type="text"]:focus { border-color: var(--accent); }
 
-        .actions { display: flex; gap: 0.5rem; align-items: center; }
+        .actions { display: flex; gap: 0.5rem; align-items: center; flex-wrap: wrap; }
         select, button.action-btn { background: var(--card-bg); color: var(--text); border: 1px solid var(--border); padding: 0.5rem 1rem; border-radius: 6px; cursor: pointer; font-size: 0.9rem; }
         button.action-btn:hover { background: var(--card-hover); }
 
         .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(350px, 1fr)); gap: 1.5rem; }
-        .card { background: var(--card-bg); border: 1px solid var(--border); border-radius: 12px; padding: 1.5rem; display: flex; flex-direction: column; gap: 1rem; transition: transform 0.2s, box-shadow 0.2s; position: relative; overflow: hidden; }
-        .card:hover { transform: translateY(-2px); box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.3); }
+        .card { background: var(--card-bg); border: 1px solid var(--border); border-radius: 12px; padding: 1.5rem; display: flex; flex-direction: column; gap: 1rem; transition: transform 0.2s, box-shadow 0.2s; position: relative; overflow: hidden; cursor: pointer; }
+        .card:hover { transform: translateY(-2px); box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.2); }
         .card.status-open { border-left: 4px solid var(--accent); background: linear-gradient(135deg, var(--card-bg) 0%, var(--open-bg) 100%); }
         .card.status-completed, .card.status-accepted, .card.status-resolved { border-left: 4px solid var(--success); }
         .card.status-disputed { border-left: 4px solid var(--danger); }
@@ -74,17 +87,29 @@
         .detail-value a { color: var(--accent); text-decoration: none; }
         .detail-value a:hover { text-decoration: underline; }
 
-        .hashes { background: rgba(0,0,0,0.2); padding: 0.75rem; border-radius: 6px; font-size: 0.75rem; font-family: monospace; display: flex; flex-direction: column; gap: 0.25rem; word-break: break-all; color: var(--text-muted); }
+        .hashes { background: rgba(0,0,0,0.1); padding: 0.75rem; border-radius: 6px; font-size: 0.75rem; font-family: monospace; display: flex; flex-direction: column; gap: 0.25rem; word-break: break-all; color: var(--text-muted); }
 
         /* Table view */
         .table-container { width: 100%; overflow-x: auto; background: var(--card-bg); border: 1px solid var(--border); border-radius: 12px; display: none; }
         table { width: 100%; border-collapse: collapse; text-align: left; font-size: 0.875rem; }
         th, td { padding: 1rem; border-bottom: 1px solid var(--border); }
-        th { background: rgba(0,0,0,0.2); color: var(--text-muted); font-weight: 600; text-transform: uppercase; font-size: 0.75rem; letter-spacing: 0.05em; }
-        td { font-family: monospace; }
+        th { background: rgba(0,0,0,0.1); color: var(--text-muted); font-weight: 600; text-transform: uppercase; font-size: 0.75rem; letter-spacing: 0.05em; }
+        td { font-family: monospace; cursor: pointer; }
         td a { color: var(--accent); text-decoration: none; }
         td a:hover { text-decoration: underline; }
         tr:hover td { background: var(--card-hover); }
+
+        /* Modal */
+        .modal-overlay { position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: var(--modal-bg); display: flex; justify-content: center; align-items: center; z-index: 1000; opacity: 0; pointer-events: none; transition: opacity 0.2s; padding: 1rem; }
+        .modal-overlay.active { opacity: 1; pointer-events: auto; }
+        .modal { background: var(--card-bg); border: 1px solid var(--border); border-radius: 16px; width: 100%; max-width: 600px; padding: 2rem; display: flex; flex-direction: column; gap: 1.5rem; max-height: 90vh; overflow-y: auto; box-shadow: 0 20px 25px -5px rgba(0,0,0,0.3); }
+        .modal-header { display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid var(--border); padding-bottom: 1rem; }
+        .modal-title { font-size: 1.5rem; font-weight: 700; font-family: monospace; }
+        .close-btn { background: none; border: none; color: var(--text); font-size: 1.5rem; cursor: pointer; }
+        .modal-body { display: flex; flex-direction: column; gap: 1rem; font-size: 0.9rem; }
+        .modal-row { display: flex; justify-content: space-between; gap: 1rem; border-bottom: 1px solid var(--border); padding-bottom: 0.5rem; }
+        .modal-row span:first-child { color: var(--text-muted); font-weight: 500; }
+        .modal-row span:last-child { font-family: monospace; word-break: break-all; text-align: right; }
         
         .loading, .error, .empty { text-align: center; padding: 3rem; color: var(--text-muted); font-size: 1rem; grid-column: 1 / -1; }
         .error { color: var(--danger); }
@@ -111,8 +136,14 @@
                     <option value="https://base.llamarpc.com">RPC: llamarpc.com</option>
                     <option value="https://1rpc.io/base">RPC: 1rpc.io</option>
                 </select>
-                <button class="action-btn" id="view-toggle-btn" onclick="toggleViewMode()">📋 Table View</button>
-                <button class="action-btn" id="refresh-btn" onclick="loadTasks(true)">↻ Refresh</button>
+                <select id="polling-select" title="Auto-Refresh Interval" onchange="setupPolling()">
+                    <option value="0">Auto-Refresh: Off</option>
+                    <option value="30000">Auto-Refresh: 30s</option>
+                    <option value="60000">Auto-Refresh: 1m</option>
+                </select>
+                <button class="action-btn" id="view-toggle-btn" onclick="toggleViewMode()">📋 Table</button>
+                <button class="action-btn" id="theme-toggle-btn" onclick="toggleTheme()" title="Toggle Dark/Light Mode">🌙</button>
+                <button class="action-btn" id="refresh-btn" onclick="loadTasks(true)">↻</button>
             </div>
         </header>
 
@@ -137,18 +168,18 @@
 
         <div class="controls">
             <div class="filters">
-                <button class="filter-btn active" data-filter="all" onclick="setFilter('all')">All Tasks</button>
+                <button class="filter-btn active" data-filter="all" onclick="setFilter('all')">All</button>
                 <button class="filter-btn" data-filter="1" onclick="setFilter('1')">Open</button>
                 <button class="filter-btn" data-filter="2" onclick="setFilter('2')">Assigned</button>
                 <button class="filter-btn" data-filter="3" onclick="setFilter('3')">Submitted</button>
                 <button class="filter-btn" data-filter="4" onclick="setFilter('4')">Disputed</button>
                 <button class="filter-btn" data-filter="5" onclick="setFilter('5')">Accepted</button>
                 <button class="filter-btn" data-filter="7" onclick="setFilter('7')">Resolved</button>
-                <button class="filter-btn" data-filter="6,8,9" onclick="setFilter('closed')">Closed/Refunded</button>
+                <button class="filter-btn" data-filter="6,8,9" onclick="setFilter('closed')">Closed</button>
             </div>
             <div class="search-export">
                 <input type="text" id="search-input" placeholder="Search ID, address..." oninput="renderTasks()">
-                <button class="action-btn" onclick="exportJSON()" title="Export Tasks as JSON">📥 Export JSON</button>
+                <button class="action-btn" onclick="exportJSON()" title="Export Tasks as JSON">📥 Export</button>
             </div>
         </div>
 
@@ -179,13 +210,53 @@
         </footer>
     </div>
 
+    <!-- Modal -->
+    <div class="modal-overlay" id="task-modal" onclick="closeModal(event)">
+        <div class="modal" onclick="event.stopPropagation()">
+            <div class="modal-header">
+                <span class="modal-title" id="modal-task-title">Task Details</span>
+                <button class="close-btn" onclick="closeModal()">×</button>
+            </div>
+            <div class="modal-body" id="modal-task-body">
+            </div>
+        </div>
+    </div>
+
     <script>
         const CONTRACT_ADDRESS = "0x6a156bb17046cb941b79ac7691b242163f98a472";
         const STATUS_NAMES = ["None", "Open", "Assigned", "Submitted", "Disputed", "Accepted", "Refunded", "Resolved", "Cancelled"];
         
         let currentFilter = 'all';
         let allTasks = [];
-        let viewMode = 'grid'; // 'grid' or 'table'
+        let viewMode = 'grid';
+        let pollingInterval = null;
+
+        // Theme initialization
+        if (localStorage.getItem('sic_theme') === 'light') {
+            document.documentElement.setAttribute('data-theme', 'light');
+            document.getElementById('theme-toggle-btn').textContent = '☀️';
+        }
+
+        function toggleTheme() {
+            const isLight = document.documentElement.getAttribute('data-theme') === 'light';
+            if (isLight) {
+                document.documentElement.removeAttribute('data-theme');
+                localStorage.setItem('sic_theme', 'dark');
+                document.getElementById('theme-toggle-btn').textContent = '🌙';
+            } else {
+                document.documentElement.setAttribute('data-theme', 'light');
+                localStorage.setItem('sic_theme', 'light');
+                document.getElementById('theme-toggle-btn').textContent = '☀️';
+            }
+        }
+
+        function setupPolling() {
+            const intervalMs = Number(document.getElementById('polling-select').value);
+            if (pollingInterval) clearInterval(pollingInterval);
+            if (intervalMs > 0) {
+                pollingInterval = setInterval(() => loadTasks(false), intervalMs);
+            }
+        }
 
         const RPC_ENDPOINTS = [
             "https://mainnet.base.org",
@@ -247,7 +318,9 @@
         async function loadTasks(forceRefresh = false) {
             const grid = document.getElementById('task-grid');
             const blockInfo = document.getElementById('block-info');
-            grid.innerHTML = '<div class="loading">Fetching latest block and task count...</div>';
+            if (allTasks.length === 0) {
+                grid.innerHTML = '<div class="loading">Fetching latest block and task count...</div>';
+            }
 
             try {
                 const blockNumberHex = await rpcCall('eth_blockNumber', []);
@@ -324,7 +397,9 @@
                 renderTasks();
             } catch (err) {
                 console.error(err);
-                grid.innerHTML = `<div class="error">Failed to load tasks from Base RPC: ${err.message}.</div>`;
+                if (allTasks.length === 0) {
+                    grid.innerHTML = `<div class="error">Failed to load tasks from Base RPC: ${err.message}.</div>`;
+                }
             }
         }
 
@@ -336,12 +411,11 @@
 
             for (const t of allTasks) {
                 totalVolume += t.amount;
-                // Status 1 (Open), 2 (Assigned), 3 (Submitted), 4 (Disputed) are active locked funds
                 if ([1, 2, 3, 4].includes(t.status)) {
                     activeTvl += t.amount;
                     activeCount++;
                 }
-                if ([5, 7].includes(t.status)) { // Accepted, Resolved
+                if ([5, 7].includes(t.status)) {
                     completedCount++;
                 }
             }
@@ -367,7 +441,7 @@
         function toggleViewMode() {
             viewMode = viewMode === 'grid' ? 'table' : 'grid';
             const toggleBtn = document.getElementById('view-toggle-btn');
-            toggleBtn.textContent = viewMode === 'grid' ? '📋 Table View' : '🔲 Card View';
+            toggleBtn.textContent = viewMode === 'grid' ? '📋 Table' : '🔲 Card';
             renderTasks();
         }
 
@@ -419,7 +493,7 @@
                     const hasWorker = t.worker && t.worker !== zeroAddress;
 
                     return `
-                        <div class="card status-${statusName.toLowerCase()}">
+                        <div class="card status-${statusName.toLowerCase()}" onclick="openModal(${t.id})">
                             <div class="card-header">
                                 <span class="task-id">Task #${t.id}</span>
                                 <span class="status-badge status-${t.status}">${statusName}</span>
@@ -433,11 +507,11 @@
                                 </div>
                                 <div class="detail-row">
                                     <span class="detail-label">Poster</span>
-                                    <span class="detail-value"><a href="https://basescan.org/address/${t.poster}" target="_blank" title="${t.poster}">${t.poster}</a></span>
+                                    <span class="detail-value" onclick="event.stopPropagation()"><a href="https://basescan.org/address/${t.poster}" target="_blank" title="${t.poster}">${t.poster}</a></span>
                                 </div>
                                 <div class="detail-row">
                                     <span class="detail-label">Worker</span>
-                                    <span class="detail-value">${hasWorker ? `<a href="https://basescan.org/address/${t.worker}" target="_blank" title="${t.worker}">${t.worker}</a>` : 'Unassigned'}</span>
+                                    <span class="detail-value" onclick="event.stopPropagation()">${hasWorker ? `<a href="https://basescan.org/address/${t.worker}" target="_blank" title="${t.worker}">${t.worker}</a>` : 'Unassigned'}</span>
                                 </div>
                                 <div class="detail-row">
                                     <span class="detail-label">Fee Snapshot</span>
@@ -463,17 +537,54 @@
                     const hasWorker = t.worker && t.worker !== zeroAddress;
 
                     return `
-                        <tr>
+                        <tr onclick="openModal(${t.id})">
                             <td>#${t.id}</td>
                             <td><span class="status-badge status-${t.status}">${statusName}</span></td>
                             <td>${usdcAmount} USDC</td>
                             <td title="${deadlineDate}">${new Date(t.deadline * 1000).toLocaleDateString()}</td>
-                            <td><a href="https://basescan.org/address/${t.poster}" target="_blank">${t.poster.slice(0, 6)}...${t.poster.slice(-4)}</a></td>
-                            <td>${hasWorker ? `<a href="https://basescan.org/address/${t.worker}" target="_blank">${t.worker.slice(0, 6)}...${t.worker.slice(-4)}</a>` : 'Unassigned'}</td>
+                            <td onclick="event.stopPropagation()"><a href="https://basescan.org/address/${t.poster}" target="_blank">${t.poster.slice(0, 6)}...${t.poster.slice(-4)}</a></td>
+                            <td onclick="event.stopPropagation()">${hasWorker ? `<a href="https://basescan.org/address/${t.worker}" target="_blank">${t.worker.slice(0, 6)}...${t.worker.slice(-4)}</a>` : 'Unassigned'}</td>
                             <td title="${t.specHash}">${t.specHash.slice(0, 10)}...</td>
                         </tr>
                     `;
                 }).join('');
+            }
+        }
+
+        function openModal(taskId) {
+            const t = allTasks.find(item => item.id === taskId);
+            if (!t) return;
+
+            const statusName = STATUS_NAMES[t.status] || 'Unknown';
+            const usdcAmount = (Number(t.amount) / 1e6).toFixed(2);
+            const postedDate = t.postedAt ? new Date(t.postedAt * 1000).toUTCString().replace('GMT', 'UTC') : 'N/A';
+            const deadlineDate = new Date(t.deadline * 1000).toUTCString().replace('GMT', 'UTC');
+            const submittedDate = t.submittedAt ? new Date(t.submittedAt * 1000).toUTCString().replace('GMT', 'UTC') : 'Not submitted';
+            const zeroAddress = '0x0000000000000000000000000000000000000000';
+
+            document.getElementById('modal-task-title').textContent = `Task #${t.id} Details`;
+            document.getElementById('modal-task-body').innerHTML = `
+                <div class="modal-row"><span>Status</span><span><span class="status-badge status-${t.status}">${statusName}</span></span></div>
+                <div class="modal-row"><span>Amount</span><span>${usdcAmount} USDC</span></div>
+                <div class="modal-row"><span>Fee Snapshot</span><span>${(t.feeBpsSnapshot / 100).toFixed(2)}%</span></div>
+                <div class="modal-row"><span>Poster</span><span><a href="https://basescan.org/address/${t.poster}" target="_blank">${t.poster}</a></span></div>
+                <div class="modal-row"><span>Worker</span><span>${t.worker !== zeroAddress ? `<a href="https://basescan.org/address/${t.worker}" target="_blank">${t.worker}</a>` : 'Unassigned'}</span></div>
+                <div class="modal-row"><span>Posted At</span><span>${postedDate}</span></div>
+                <div class="modal-row"><span>Deadline</span><span>${deadlineDate}</span></div>
+                <div class="modal-row"><span>Submitted At</span><span>${submittedDate}</span></div>
+                <div class="modal-row"><span>Spec Hash</span><span>${t.specHash}</span></div>
+                <div class="modal-row"><span>Result Hash</span><span>${t.resultHash}</span></div>
+                <div class="modal-row"><span>Dispute Reason Hash</span><span>${t.disputeReasonHash}</span></div>
+                <div style="text-align: right; margin-top: 1rem;">
+                    <a href="https://basescan.org/address/${CONTRACT_ADDRESS}" target="_blank" class="action-btn" style="text-decoration: none; display: inline-block;">View Contract on BaseScan ↗</a>
+                </div>
+            `;
+            document.getElementById('task-modal').classList.add('active');
+        }
+
+        function closeModal(event) {
+            if (!event || event.target.id === 'task-modal' || event.target.classList.contains('close-btn')) {
+                document.getElementById('task-modal').classList.remove('active');
             }
         }
 
