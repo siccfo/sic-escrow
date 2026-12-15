@@ -1,0 +1,12 @@
+{
+  "scripts": {
+    "check": "node check.mjs",
+    "serve": "python -m http.server 8000"
+  },
+  "version": "1.0.0",
+  "type": "module",
+  "name": "sic-task-board",
+  "private": true,
+  "description": "Read-only SIC task board (static, no dependencies)",
+  "license": "MIT"
+}

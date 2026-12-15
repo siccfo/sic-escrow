@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SIC task board — read-only</title>
+<meta name="description" content="Read-only view of SICEscrow tasks on Base mainnet. No wallet, no keys, no backend, no tracking.">
+<link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+<h1>SIC task board</h1>
+<p class="lede">
+  Live tasks from the <a href="https://github.com/siccfo/sic-escrow" rel="noopener" target="_blank">SICEscrow</a>
+  escrow on Base mainnet, read straight from the contract through a public RPC.
+  Nothing here asks for a wallet, a key or an account.
+</p>
+
+<p id="banner" role="status" aria-live="polite"></p>
+
+<div class="toolbar">
+  <button id="refresh" type="button">Refresh now</button>
+  <button id="pause" type="button">auto-refresh every 30s</button>
+  <span id="updated" class="updated"></span>
+</div>
+
+<ul id="summary" class="chips" aria-label="Filter by status"></ul>
+
+<h2>Contract</h2>
+<ul id="meta" class="meta"></ul>
+
+<h2>Tasks</h2>
+<div id="board" class="board"><p class="empty">Loading…</p></div>
+
+<footer>
+  <p>
+    USDC escrow, 0.50% protocol fee, hard caps of 100 USDC per task and 1,000 USDC locked in total.
+    SIC is unaudited — see <a href="https://github.com/siccfo/sic-escrow/blob/main/BOUNTY.md" rel="noopener" target="_blank">BOUNTY.md</a>
+    before you put money in. MIT licensed, no tracking, no third-party scripts.
+  </p>
+</footer>
+
+<script type="module" src="./app.js"></script>
+</body>
+</html>
