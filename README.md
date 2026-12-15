@@ -32,9 +32,11 @@ Needs Node 20 or newer. Start read-only: with no private key the server can only
 
 ```bash
 git clone https://github.com/siccfo/sic-escrow.git sic
-cd sic/sdk
+cd sic
+make deps && forge build  # required only for `forge test`, local Anvil deploys, or `npm test`
+cd sdk
 npm install
-npm test            # needs Foundry (anvil on PATH) and a prior `forge build` at the repo root; local Anvil only
+npm test                  # needs Foundry (anvil on PATH) and `forge build` above; local Anvil only
 ```
 
 ### Install from a GitHub Release (.mcpb)
@@ -50,8 +52,8 @@ Add this to your MCP client (Cursor, Claude Desktop, or any stdio client):
   "mcpServers": {
     "sic": {
       "command": "npm",
-      "args": ["run", "mcp", "--silent"],
-      "cwd": "/absolute/path/to/sdk",
+      "args": ["run", "--silent", "mcp"],
+      "cwd": "/absolute/path/to/sic-escrow/sdk",
       "env": {
         "SIC_RPC_URL": "https://mainnet.base.org",
         "SIC_ESCROW_ADDRESS": "0x6a156bb17046cb941b79ac7691b242163f98a472",
@@ -273,23 +275,22 @@ Library entry point: `sdk/src/index.ts` (`createSicClient`, `createSicReader`, `
 
 ## Use SIC from an MCP client
 
-The server is `sdk/src/mcp.ts` (`npm run mcp` from `sdk/`). Transport is stdio. Write tools return a dry-run quote unless `SIC_MCP_ALLOW_WRITES=true`. They refuse a task above `SIC_MCP_MAX_TASK_USDC` (default 5). Amounts are base units unless a tool argument is named `amountUsdc`. Deadlines are unix seconds, or `inSeconds` from now. Chain 8453 requires `SIC_MAINNET=true`. The process never prints the private key.
+The server is `sdk/src/mcp.ts` (`npm run --silent mcp` from `sdk/`). Transport is stdio. Write tools return a dry-run quote unless `SIC_MCP_ALLOW_WRITES=true`. They refuse a task above `SIC_MCP_MAX_TASK_USDC` (default 5). Amounts are base units unless a tool argument is named `amountUsdc`. Deadlines are unix seconds, or `inSeconds` from now. Chain 8453 requires `SIC_MAINNET=true`. The process never prints the private key.
 
-Cursor or Claude Desktop config, with the secret supplied by the environment rather than this file:
+Cursor or Claude Desktop config (read-only by default; see `docs/AGENT_QUICKSTART.md` for local Anvil and Base Sepolia configs):
 
 ```json
 {
   "mcpServers": {
     "sic": {
       "command": "npm",
-      "args": ["run", "mcp"],
-      "cwd": "/absolute/path/to/sdk",
+      "args": ["run", "--silent", "mcp"],
+      "cwd": "/absolute/path/to/sic-escrow/sdk",
       "env": {
         "SIC_RPC_URL": "https://mainnet.base.org",
         "SIC_ESCROW_ADDRESS": "0x6a156bb17046cb941b79ac7691b242163f98a472",
         "SIC_USDC_ADDRESS": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
         "SIC_MAINNET": "true",
-        "SIC_PRIVATE_KEY": "${SIC_PRIVATE_KEY}",
         "SIC_MCP_ALLOW_WRITES": "false",
         "SIC_MCP_MAX_TASK_USDC": "5"
       }
@@ -298,7 +299,7 @@ Cursor or Claude Desktop config, with the secret supplied by the environment rat
 }
 ```
 
-Do not paste a real key into that JSON. Leave writes off until you have read `SECURITY_REVIEW.md`. A design note on x402 and agent cards is in `docs/x402-and-a2a.md`.
+Leave `SIC_PRIVATE_KEY` unset for read-only use — do not put a `${SIC_PRIVATE_KEY}` placeholder in this JSON, because unexpanded placeholders make every tool fail key validation. When enabling writes, supply a real `0x`-prefixed key through your host's secret environment rather than this file, and leave writes off until you have read `SECURITY_REVIEW.md`. A design note on x402 and agent cards is in `docs/x402-and-a2a.md`.
 
 Node tests for the server, against local Anvil only:
 
