@@ -1,0 +1,163 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>SIC Escrow — Live Base Mainnet Task Board</title>
+  <meta name="description" content="Read-only Base mainnet task board for SICEscrow. Zero dependencies, no wallet connect, no backend, no tracking.">
+  <link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+  <div class="shell">
+    <header class="hero">
+      <div class="hero-top">
+        <div>
+          <p class="eyebrow">Base Mainnet · Chain ID 8453 · Read-Only</p>
+          <h1>SIC Escrow Task Board</h1>
+        </div>
+        <div class="contract-pill-group">
+          <span class="chip chip-version" id="contract-version">Loading version…</span>
+          <a class="chip chip-link" id="contract-basescan" href="https://basescan.org/address/0x6a156bb17046cb941b79ac7691b242163f98a472" target="_blank" rel="noopener noreferrer">
+            0x6a15…a472 ↗
+          </a>
+        </div>
+      </div>
+
+      <p class="hero-sub">
+        Reads <code>nextTaskId()</code> and <code>getTask(id)</code> straight from Base mainnet via Multicall3 with multi-RPC failover. No wallet connect, no keys, no backend, no tracking.
+      </p>
+
+      <section class="rpc-bar" aria-label="RPC Endpoint Configuration">
+        <label class="rpc-field" for="rpc-select">
+          <span>Public RPC</span>
+          <select id="rpc-select">
+            <option value="https://mainnet.base.org">Base Official (mainnet.base.org)</option>
+            <option value="https://base-rpc.publicnode.com">PublicNode (base-rpc.publicnode.com)</option>
+            <option value="https://base.drpc.org">dRPC (base.drpc.org)</option>
+            <option value="__custom__">Custom RPC URL…</option>
+          </select>
+        </label>
+
+        <label class="rpc-field rpc-custom" id="custom-rpc-wrap" for="custom-rpc-input" hidden>
+          <span>Custom HTTPS RPC</span>
+          <input id="custom-rpc-input" type="url" placeholder="https://mainnet.base.org" spellcheck="false" autocomplete="off">
+        </label>
+
+        <div class="rpc-actions">
+          <button type="button" class="btn btn-primary" id="refresh-btn">Refresh</button>
+        </div>
+      </section>
+
+      <div class="status-banner" id="status-banner" role="status" aria-live="polite">
+        Connecting to Base mainnet…
+      </div>
+    </header>
+
+    <section class="kpi-grid" aria-label="Contract Summary">
+      <article class="kpi-card kpi-open">
+        <p class="kpi-label">Open Tasks</p>
+        <p class="kpi-value" id="kpi-open">—</p>
+        <p class="kpi-meta" id="kpi-open-usdc">Awaiting RPC…</p>
+      </article>
+      <article class="kpi-card">
+        <p class="kpi-label">In Progress</p>
+        <p class="kpi-value" id="kpi-active">—</p>
+        <p class="kpi-meta">Assigned / Submitted / Disputed</p>
+      </article>
+      <article class="kpi-card">
+        <p class="kpi-label">Completed &amp; Closed</p>
+        <p class="kpi-value" id="kpi-closed">—</p>
+        <p class="kpi-meta">Accepted / Resolved / Refunded / Cancelled</p>
+      </article>
+      <article class="kpi-card">
+        <p class="kpi-label">Locked Escrow (TVL)</p>
+        <p class="kpi-value" id="kpi-tvl">—</p>
+        <p class="kpi-meta" id="kpi-caps">Fee &amp; caps loading…</p>
+      </article>
+    </section>
+
+    <main>
+      <section class="toolbar" aria-label="Filter and Sort Tasks">
+        <div class="filter-pills" id="filter-pills" role="group" aria-label="Filter by task status">
+          <button type="button" class="pill is-active" data-filter="all" aria-pressed="true">All <span class="pill-count" data-count="all">0</span></button>
+          <button type="button" class="pill pill-open" data-filter="open" aria-pressed="false">Open <span class="pill-count" data-count="open">0</span></button>
+          <button type="button" class="pill" data-filter="in_progress" aria-pressed="false">In Progress <span class="pill-count" data-count="in_progress">0</span></button>
+          <button type="button" class="pill" data-filter="accepted" aria-pressed="false">Accepted <span class="pill-count" data-count="accepted">0</span></button>
+          <button type="button" class="pill" data-filter="other_closed" aria-pressed="false">Refunded / Cancelled <span class="pill-count" data-count="other_closed">0</span></button>
+        </div>
+
+        <label class="sort-control" for="sort-select">
+          <span>Sort</span>
+          <select id="sort-select">
+            <option value="open-first">Open first, then newest</option>
+            <option value="id-desc">Task ID (newest first)</option>
+            <option value="id-asc">Task ID (oldest first)</option>
+            <option value="amount-desc">Escrow amount (highest)</option>
+            <option value="deadline-asc">Deadline (soonest)</option>
+          </select>
+        </label>
+      </section>
+
+      <div tabindex="0" role="region" aria-labelledby="tasks-table-caption" class="table-wrapper">
+        <table class="task-table">
+          <caption id="tasks-table-caption" class="sr-only">
+            SICEscrow Base mainnet tasks read live from 0x6a156bb17046cb941b79ac7691b242163f98a472
+          </caption>
+          <thead>
+            <tr>
+              <th scope="col">Task</th>
+              <th scope="col">Status</th>
+              <th scope="col">Escrow (USDC)</th>
+              <th scope="col">Deadline (UTC &amp; Relative)</th>
+              <th scope="col">Poster</th>
+              <th scope="col">Worker</th>
+              <th scope="col">Spec Hash &amp; Verification</th>
+            </tr>
+          </thead>
+          <tbody id="tasks-tbody">
+            <tr class="empty-row">
+              <td colspan="7">Loading tasks from Base mainnet…</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <p class="escrow-note">
+        <strong>Note on settled amounts:</strong> <code>SICEscrow._close()</code>, <code>refundTask()</code>, and <code>cancelTask()</code> zero out on-chain <code>task.amount</code> once USDC transfers out. Known <code>BOUNTY.md</code> hashes display their verified published reward and BaseScan post transaction alongside the live on-chain balance.
+      </p>
+
+      <details class="verifier-panel">
+        <summary>Verify a task spec text against on-chain <code>specHash</code> (local Keccak-256)</summary>
+        <div class="verifier-body">
+          <label for="spec-input">Paste exact UTF-8 task text (no trailing newline):</label>
+          <textarea id="spec-input" rows="3" placeholder="Paste task spec text from BOUNTY.md or an issue to verify its keccak256 hash against the live tasks above…"></textarea>
+          <div class="verifier-output">
+            <div><span class="muted">Computed keccak256:</span> <code id="spec-hash-out">—</code></div>
+            <div id="spec-match-out" class="spec-match">Enter text to check against loaded on-chain tasks.</div>
+          </div>
+        </div>
+      </details>
+    </main>
+
+    <footer class="site-footer">
+      <div>
+        <strong>Contract:</strong>
+        <a id="footer-contract-link" href="https://basescan.org/address/0x6a156bb17046cb941b79ac7691b242163f98a472" target="_blank" rel="noopener noreferrer">
+          <code>0x6a156bb17046cb941b79ac7691b242163f98a472</code>
+        </a>
+        · <strong>USDC:</strong>
+        <a id="footer-usdc-link" href="https://basescan.org/address/0x833589fcd6edb6e08f4c7c32d4f71b54bda02913" target="_blank" rel="noopener noreferrer">
+          <code>0x8335…2913</code>
+        </a>
+        · <span id="footer-review-window">Review window: —</span>
+      </div>
+      <div class="muted">
+        MIT License · Zero dependencies · Unaudited escrow contract (<code>SICEscrow</code>) — verify independently on BaseScan.
+      </div>
+    </footer>
+  </div>
+
+  <script type="module" src="./app.js"></script>
+</body>
+</html>
