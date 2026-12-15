@@ -1,0 +1,6 @@
+{
+  "name": "sic-agent-demo-example",
+  "private": true,
+  "type": "module",
+  "description": "Marks this example folder as ESM so demo.ts can use top-level await without its own node_modules."
+}

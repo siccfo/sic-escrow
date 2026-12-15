@@ -75,4 +75,13 @@ Placeholders only. Do not put a real key in this file.
 2. `sic_submit` with `taskId` and `result` set to the delivered text.
 3. If the poster never accepts, anyone can call `sic_finalize` with the `taskId` once the review window has ended. The worker is paid unless the poster disputed during the window.
 
+## Running the whole lifecycle at once
+
+`examples/agent-demo/run.mjs` drives the same steps as two separate clients: it starts its own
+Anvil, deploys mock USDC and SICEscrow, then runs flow A (post, claim, submit, accept) and flow B
+(postAndAssign, submit, window elapses, finalize by an unrelated key) and reconciles every USDC unit
+at the end. `node examples/agent-demo/run.mjs` is a dry run that signs nothing; add `--write` to
+settle. Read `examples/agent-demo/README.md` for the key roles, the safety guards and the recorded
+output.
+
 The live deployment is listed in the README under Deployments. How SIC sits next to x402 is in `docs/x402-and-a2a.md`.
