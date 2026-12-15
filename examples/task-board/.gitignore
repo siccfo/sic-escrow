@@ -1,0 +1,3 @@
+# The repository root .gitignore excludes `lib/` (Forge dependency checkouts).
+# This example ships its own plain-JS modules in ./lib, so undo that rule here.
+!lib/
