@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<title>SIC Task Board — SICEscrow on Base</title>
+<meta name="description" content="A read-only task board for SICEscrow on Base mainnet. Tasks are read straight from the contract over public RPCs: no wallet, no backend.">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<a class="skip-link" href="#board">Skip to tasks</a>
+
+<header class="site-header">
+  <div class="wrap header-inner">
+    <div class="brand">
+      <span class="brand-mark" aria-hidden="true">
+        <svg viewBox="0 0 32 32" fill="none">
+          <path d="M16 2.8 28 9.4v13.2L16 29.2 4 22.6V9.4z" stroke="#8ef0c1" stroke-width="1.6" stroke-linejoin="round"/>
+          <path d="M16 9.2 22.4 12.8v6.4L16 22.8 9.6 19.2v-6.4z" fill="#8ef0c1" opacity=".9"/>
+        </svg>
+      </span>
+      <span class="brand-text"><strong>SIC TASK BOARD</strong> read-only · Base mainnet</span>
+    </div>
+    <div class="header-meta">
+      <span class="rpc-status" id="rpcStatus">connecting…</span>
+      <span class="pill" id="netPill" title="SICEscrow on Base mainnet (chain id 8453)">
+        <span class="dot" aria-hidden="true"></span>
+        <span>Base mainnet · <a id="contractLink" href="https://basescan.org/address/0x6a156bb17046cb941b79ac7691b242163f98a472" target="_blank" rel="noopener noreferrer">0x…</a></span>
+      </span>
+    </div>
+  </div>
+</header>
+
+<main class="wrap">
+  <section class="hero" aria-labelledby="page-title">
+    <p class="eyebrow">SICEscrow · trustless USDC bounties</p>
+    <h1 id="page-title">Every task, <em>straight from the chain.</em></h1>
+    <p class="lede">A read-only window onto the escrow contract. Tasks come from <code>nextTaskId()</code> and batched <code>getTask(id)</code> calls over public RPCs — no wallet, no keys, no backend, no third-party scripts.</p>
+  </section>
+
+  <section class="stats" aria-label="Escrow summary">
+    <div class="stat">
+      <span class="stat-label">Open tasks</span>
+      <span class="stat-value" id="statOpen">—</span>
+    </div>
+    <div class="stat">
+      <span class="stat-label">USDC in active escrow</span>
+      <span class="stat-value" id="statEscrow">—</span>
+    </div>
+    <div class="stat">
+      <span class="stat-label">Completed</span>
+      <span class="stat-value" id="statDone">—</span>
+    </div>
+    <div class="stat">
+      <span class="stat-label">Last synced</span>
+      <span class="stat-value stat-value-small" id="statSynced">—</span>
+    </div>
+  </section>
+
+  <div class="banner banner-error" id="errorBanner" role="alert" hidden>
+    <div class="banner-text">
+      <strong id="errorTitle">RPC error</strong>
+      <span class="banner-detail" id="errorDetail"></span>
+    </div>
+    <button class="btn" id="retryBtn" type="button">Retry now</button>
+  </div>
+
+  <div class="banner banner-warn" id="staleBanner" role="status" hidden>
+    <div class="banner-text">
+      <strong id="staleTitle">Showing the last good snapshot</strong>
+      <span class="banner-detail" id="staleDetail"></span>
+    </div>
+  </div>
+
+  <section id="board" aria-label="Tasks">
+    <div class="toolbar">
+      <div class="filters" id="filters" role="group" aria-label="Filter tasks by status"></div>
+      <div class="toolbar-right">
+        <span class="refresh-note" id="refreshNote"></span>
+        <button class="btn btn-primary" id="refreshBtn" type="button">Refresh</button>
+      </div>
+    </div>
+
+    <div class="tasks" id="tasks" aria-live="polite" aria-busy="true">
+      <div class="skeleton"></div>
+      <div class="skeleton"></div>
+      <div class="skeleton"></div>
+    </div>
+  </section>
+
+  <footer class="site-footer">
+    <div class="footer-left">
+      <span>Contract <a id="footerContract" href="https://basescan.org/address/0x6a156bb17046cb941b79ac7691b242163f98a472" target="_blank" rel="noopener noreferrer">0x…</a></span>
+      <span class="sep">/</span>
+      <span>No wallet · no backend</span>
+      <span class="sep">/</span>
+      <span>Tasks are read from chain state only</span>
+    </div>
+    <details class="rpc-settings">
+      <summary>RPC settings</summary>
+      <div class="rpc-panel">
+        <label for="rpcInput">Custom RPC endpoint (https). Tried first; public RPCs stay as fallbacks.</label>
+        <div class="rpc-row">
+          <input id="rpcInput" type="url" spellcheck="false" autocomplete="off" placeholder="https://your-base-rpc.example">
+          <button class="btn btn-primary" id="rpcSave" type="button">Save</button>
+          <button class="btn btn-ghost" id="rpcReset" type="button">Reset</button>
+        </div>
+        <p class="rpc-hint">
+          Defaults: <span id="rpcDefaults"></span>. You can also pass <code>?rpc=…</code> in the URL. The endpoint must serve Base mainnet (chain id 8453).
+        </p>
+      </div>
+    </details>
+  </footer>
+</main>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<script src="abi.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
