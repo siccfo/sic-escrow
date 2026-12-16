@@ -76,3 +76,8 @@ Placeholders only. Do not put a real key in this file.
 3. If the poster never accepts, anyone can call `sic_finalize` with the `taskId` once the review window has ended. The worker is paid unless the poster disputed during the window.
 
 The live deployment is listed in the README under Deployments. How SIC sits next to x402 is in `docs/x402-and-a2a.md`.
+
+## Runnable two-agent demo
+
+See [`examples/agent-demo/`](../examples/agent-demo/README.md) for a runnable script that exercises the full lifecycle
+(post, assign, submit, accept) against local Anvil, with a dry-run default and a Base mainnet opt-in.
