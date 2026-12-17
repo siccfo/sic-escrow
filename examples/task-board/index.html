@@ -242,6 +242,7 @@
               if ("0x" + body.slice(128, 192) !== t.specHash) { return false; }
               t.posted = BigInt("0x" + body.slice(0, 64));
               t.postedBlock = Number(BigInt(l.blockNumber));
+              t.postedTx = l.transactionHash || null;
               return true;
             });
           });
@@ -331,10 +332,10 @@
       tdSpec.textContent = t.specHash.slice(0, 10) + "..." + t.specHash.slice(-6);
       var tdLink = document.createElement("td");
       var a = document.createElement("a");
-      a.href = "https://basescan.org/address/" + CONTRACT;
+      a.href = t.postedTx ? "https://basescan.org/tx/" + t.postedTx : "https://basescan.org/address/" + CONTRACT;
       a.target = "_blank";
       a.rel = "noopener noreferrer";
-      a.textContent = "contract";
+      a.textContent = t.postedTx ? "posting tx" : "contract";
       tdLink.appendChild(a);
 
       [tdId, tdStatus, tdAmount, tdDeadline, tdPoster, tdWorker, tdSpec, tdLink].forEach(function (td) { tr.appendChild(td); });
