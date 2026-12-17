@@ -5,7 +5,7 @@ A single static page that shows the SIC escrow tasks live on Base mainnet, so an
 Built for bounty issue #24 (W1-1). Plain HTML/JS, no build step, no dependencies, no wallet, no keys, no backend, no tracking.
 
 - Contract: `0x6a156bb17046cb941b79ac7691b242163f98a472` (SICEscrow, Base mainnet, chain 8453, deployment `v0.3.0`)
-- Live preview: https://simsue-labs.github.io/sic-escrow/examples/task-board/
+- Live preview: https://simsue-labs.github.io/sic-task-board/
 
 ## Files
 
@@ -18,7 +18,15 @@ Built for bounty issue #24 (W1-1). Plain HTML/JS, no build step, no dependencies
 2. `getTask(uint256)` (selector `0x1d65e77e`) is called for those ids as a **single JSON-RPC batch** per 100 tasks, so the page makes one HTTP request for the counter and one per 100 tasks instead of one request per task.
 3. The returned `Task` tuple is decoded as 11 ABI words: `poster, worker, amount, deadline, postedAt, submittedAt, feeBpsSnapshot, status, specHash, resultHash, disputeReasonHash`. `amount` is USDC with 6 decimals.
 4. `status` is the contract enum: 0 None, 1 Open, 2 Assigned, 3 Submitted, 4 Disputed, 5 Accepted, 6 Refunded, 7 Resolved, 8 Cancelled. Open rows are highlighted; the rest are shown as well, and the filter switches between all / open / in-progress / completed.
-5. RPC endpoints are tried in order with failover: `https://mainnet.base.org`, `https://base-rpc.publicnode.com`, `https://base.llamarpc.com`. A 429 or a JSON-RPC error moves to the next endpoint; if all fail the page shows the reason and asks for a reload. There is no polling or auto-refresh, so the page does not hammer the RPC.
+5. `getTask()` zeroes `amount` when a task settles (`_close`), so a settled task reads back as `0.00 USDC`.
+   The board therefore recovers the **original deposit** from that task's `TaskPosted` log
+   (`0x07de8ee6...c0c96`, `taskId` indexed): one `eth_getLogs` call per task over a bounded
+   50,000-block window centred on `postedAt` (one extra window of the same size only if the first
+   misses), placing the window with the block time measured across the last 5,000,000 blocks.
+   A log is accepted only when its `specHash` matches the task's. The page shows the posted amount
+   with the amount the contract still holds underneath (`in escrow` / `N still held`); if a log
+   cannot be found it says `settled, posted amount not recovered` instead of guessing.
+6. RPC endpoints are tried in order with failover: `https://mainnet.base.org`, `https://base-rpc.publicnode.com`, `https://base.llamarpc.com`. A 429 or a JSON-RPC error moves to the next endpoint; if all fail the page shows the reason and asks for a reload. There is no polling or auto-refresh, so the page does not hammer the RPC. No public endpoint accepts more than 50,000 blocks per `eth_getLogs`, which caps the log window.
 
 ## Run locally
 
