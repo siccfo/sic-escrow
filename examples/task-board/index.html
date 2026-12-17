@@ -1,0 +1,315 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SIC task board — read-only</title>
+<style>
+  :root { color-scheme: light dark; --fg:#1a1a1a; --bg:#fafafa; --line:#ddd; --accent:#0b5fff; --open:#0a7d33; }
+  @media (prefers-color-scheme: dark) { :root { --fg:#e8e8e8; --bg:#141414; --line:#333; --accent:#6ea8ff; --open:#4ade80; } }
+  body { font-family: system-ui, -apple-system, "Segoe UI", sans-serif; margin: 0; background: var(--bg); color: var(--fg); }
+  main { max-width: 1100px; margin: 0 auto; padding: 20px 16px 48px; }
+  h1 { font-size: 20px; margin: 0 0 4px; }
+  .sub { font-size: 13px; opacity: .75; margin-bottom: 16px; word-break: break-all; }
+  .sub a { color: var(--accent); }
+  .bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 12px; font-size: 13px; }
+  .bar input[type=text] { flex: 1 1 260px; padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; background: transparent; color: var(--fg); }
+  button { padding: 6px 12px; border: 1px solid var(--line); border-radius: 6px; background: transparent; color: var(--fg); cursor: pointer; }
+  button.on { border-color: var(--accent); color: var(--accent); font-weight: 600; }
+  .filters { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th, td { text-align: left; padding: 7px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { font-size: 12px; text-transform: uppercase; letter-spacing: .04em; opacity: .7; }
+  tr.open td { background: color-mix(in srgb, var(--open) 8%, transparent); }
+  .st { font-weight: 600; }
+  .st.Open { color: var(--open); }
+  .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; word-break: break-all; }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  .ok { color: var(--open); font-weight: 600; }
+  .bad { color: #d33; font-weight: 600; }
+  .note { font-size: 12px; opacity: .7; margin-top: 14px; line-height: 1.6; }
+  #status { font-size: 13px; margin-bottom: 10px; }
+  .err { color: #d33; }
+  @media (max-width: 720px) { .hideS { display: none; } }
+</style>
+</head>
+<body>
+<main>
+  <h1>SIC task board</h1>
+  <div class="sub">
+    Read-only view of the SICEscrow contract on Base mainnet:
+    <a id="contractLink" href="#" target="_blank" rel="noopener"></a>
+    <span id="version"></span><br>
+    No wallet connection, no backend — your browser talks straight to a public Base RPC.
+  </div>
+  <div class="bar">
+    <label for="rpc">RPC</label>
+    <input id="rpc" type="text" spellcheck="false">
+    <button id="refresh">Refresh</button>
+    <span id="updated"></span>
+  </div>
+  <div class="filters" id="filters"></div>
+  <div id="status">Loading…</div>
+  <table id="board" hidden>
+    <thead><tr>
+      <th>Task</th><th>Status</th><th>Amount</th><th>Deadline (UTC)</th>
+      <th class="hideS">Poster</th><th class="hideS">Worker</th><th class="hideS">specHash</th>
+    </tr></thead>
+    <tbody id="rows"></tbody>
+  </table>
+  <div class="note">
+    Amounts for settled tasks are recovered from the <span class="mono">TaskPosted</span> event log,
+    because the contract zeroes <span class="mono">amount</span> when a task closes — showing the raw
+    value would print 0 for finished work. Rows marked <span class="ok">spec ✓</span> had their
+    <span class="mono">specHash</span> recomputed in your browser from the public task text in
+    BOUNTY.md and it matched the chain; <span class="bad">spec ✗</span> means it did not.
+    This page only reads. It cannot move funds.
+  </div>
+</main>
+<script>
+"use strict";
+/* ---------- keccak-256 (BigInt lanes, Keccak padding 0x01) ---------- */
+const RC=[0x0000000000000001n,0x0000000000008082n,0x800000000000808an,0x8000000080008000n,0x000000000000808bn,0x0000000080000001n,0x8000000080008081n,0x8000000000008009n,0x000000000000008an,0x0000000000000088n,0x0000000080008009n,0x000000008000000an,0x000000008000808bn,0x800000000000008bn,0x8000000000008089n,0x8000000000008003n,0x8000000000008002n,0x8000000000000080n,0x000000000000800an,0x800000008000000an,0x8000000080008081n,0x8000000000008080n,0x0000000080000001n,0x8000000080008008n];
+const ROT=[[0,36,3,41,18],[1,44,10,45,2],[62,6,43,15,61],[28,55,25,21,56],[27,20,39,8,14]];
+const MASK=(1n<<64n)-1n;
+const rol=(x,n)=> n===0?x:((x<<BigInt(n))|(x>>BigInt(64-n)))&MASK;
+function keccakF(a){
+  for(const rc of RC){
+    const c=[],d=[];
+    for(let x=0;x<5;x++) c[x]=a[x]^a[x+5]^a[x+10]^a[x+15]^a[x+20];
+    for(let x=0;x<5;x++) d[x]=c[(x+4)%5]^rol(c[(x+1)%5],1);
+    for(let x=0;x<5;x++) for(let y=0;y<5;y++) a[x+5*y]^=d[x];
+    const b=new Array(25).fill(0n);
+    for(let x=0;x<5;x++) for(let y=0;y<5;y++) b[y+5*((2*x+3*y)%5)]=rol(a[x+5*y],ROT[x][y]);
+    for(let x=0;x<5;x++) for(let y=0;y<5;y++) a[x+5*y]=b[x+5*y]^((~b[(x+1)%5+5*y])&b[(x+2)%5+5*y]);
+    a[0]^=rc;
+  }
+  return a;
+}
+function keccak256(bytes){
+  const rate=136; let a=new Array(25).fill(0n);
+  const padded=Array.from(bytes); padded.push(0x01);
+  while(padded.length%rate!==rate-1) padded.push(0x00);
+  padded.push(0x80);
+  for(let off=0;off<padded.length;off+=rate){
+    for(let i=0;i<rate/8;i++){
+      let lane=0n;
+      for(let j=7;j>=0;j--) lane=(lane<<8n)|BigInt(padded[off+i*8+j]);
+      a[i]^=lane;
+    }
+    a=keccakF(a);
+  }
+  const out=[];
+  for(let i=0;i<4;i++){ let lane=a[i]; for(let j=0;j<8;j++){ out.push(Number(lane&0xffn)); lane>>=8n; } }
+  return out;
+}
+const enc=new TextEncoder();
+const toHex=bs=>bs.map(b=>b.toString(16).padStart(2,"0")).join("");
+const keccakHex=s=>"0x"+toHex(keccak256(enc.encode(s)));
+const selector=s=>keccakHex(s).slice(0,10);
+
+/* ---------- config ---------- */
+const CONTRACT="0x6a156bb17046cb941b79ac7691b242163f98a472";
+const RPCS=["https://mainnet.base.org","https://base-rpc.publicnode.com","https://base.llamarpc.com"];
+const STATUS_NAMES=["None","Open","Assigned","Submitted","Disputed","Accepted","Refunded","Resolved","Cancelled"]; /* SICEscrow.Status enum, src/SICEscrow.sol */
+const TASK_POSTED_SIG="TaskPosted(uint256,address,uint256,uint64,bytes32,uint16)"; /* sdk/src/abi.ts */
+/* Public task texts from BOUNTY.md, hashed in-browser to verify specHash. */
+const KNOWN_SPECS={
+  2:"SIC bounty 1 of 3 (contract review): report a real flaw in src/SICEscrow.sol as deployed at 0x6a156bb17046cb941b79ac7691b242163f98a472 on Base. Valid: a reproducible way to lose, lock or misdirect funds, bypass a cap or the fee ceiling, or break an invariant, shown with a Foundry test or a step-by-step trace. Written up publicly. Informational-only notes do not qualify. Terms: BOUNTY.md.",
+  3:"SIC bounty 2 of 3 (SDK and MCP server): report a real bug, security issue or meaningful improvement in sdk/ (client, CLI or MCP server), with a failing test or a pull request. Written up publicly. Typos do not qualify. Terms: BOUNTY.md.",
+  4:"SIC bounty 3 of 3 (agent quickstart): follow docs/AGENT_QUICKSTART.md end to end on Base Sepolia or local Anvil and report each place it fails, misleads or is unclear, with proposed fixes (an issue or pull request). Written up publicly. Terms: BOUNTY.md."
+};
+
+/* ---------- RPC layer: batch first, sequential fallback, endpoint rotation ---------- */
+let rpcIdx=0;
+const rpcInput=document.getElementById("rpc");
+rpcInput.value=RPCS[0];
+async function rpcRaw(payload){
+  const url=rpcInput.value.trim()||RPCS[rpcIdx];
+  const res=await fetch(url,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(payload)});
+  if(!res.ok) throw new Error("RPC HTTP "+res.status);
+  return res.json();
+}
+async function rpcBatch(calls){
+  // calls: [{method, params}] -> array of results, same order
+  try{
+    const payload=calls.map((c,i)=>({jsonrpc:"2.0",id:i,method:c.method,params:c.params}));
+    const out=await rpcRaw(payload);
+    if(Array.isArray(out)){
+      const byId=new Map(out.map(r=>[r.id,r]));
+      return calls.map((_,i)=>{
+        const r=byId.get(i);
+        if(!r) throw new Error("missing batch item "+i);
+        if(r.error) throw new Error(r.error.message||"RPC error");
+        return r.result;
+      });
+    }
+    throw new Error("batch not supported");
+  }catch(e){
+    // sequential fallback with a short pause between calls
+    const results=[];
+    for(const c of calls){
+      const r=await rpcRaw({jsonrpc:"2.0",id:1,method:c.method,params:c.params});
+      if(r.error) throw new Error(r.error.message||"RPC error");
+      results.push(r.result);
+      await new Promise(res=>setTimeout(res,120));
+    }
+    return results;
+  }
+}
+async function rpcCall(method,params){
+  try{ const [r]=await rpcBatch([{method,params}]); return r; }
+  catch(e){
+    // rotate endpoint once and retry
+    rpcIdx=(rpcIdx+1)%RPCS.length; rpcInput.value=RPCS[rpcIdx];
+    const [r]=await rpcBatch([{method,params}]); return r;
+  }
+}
+const ethCall=data=>({method:"eth_call",params:[{to:CONTRACT,data},"latest"]});
+const word=(hex,i)=>hex.slice(2+i*64,2+(i+1)*64);
+const asInt=w=>BigInt("0x"+w);
+const asAddr=w=>"0x"+w.slice(24);
+
+/* getTask tuple layout per sdk/src/abi.ts:
+   poster, worker, amount, deadline, postedAt, submittedAt, feeBpsSnapshot, status, specHash, resultHash, disputeReasonHash */
+function decodeTask(hex){
+  return {
+    poster: asAddr(word(hex,0)),
+    worker: asAddr(word(hex,1)),
+    amount: asInt(word(hex,2)),
+    deadline: Number(asInt(word(hex,3))),
+    postedAt: Number(asInt(word(hex,4))),
+    submittedAt: Number(asInt(word(hex,5))),
+    feeBps: Number(asInt(word(hex,6))),
+    status: Number(asInt(word(hex,7))),
+    specHash: "0x"+word(hex,8),
+    resultHash: "0x"+word(hex,9)
+  };
+}
+function decodeString(hex){
+  const len=Number(asInt(word(hex,1)));
+  const bytes=[];
+  const body=hex.slice(2+128,2+128+len*2);
+  for(let i=0;i<body.length;i+=2) bytes.push(parseInt(body.slice(i,i+2),16));
+  return new TextDecoder().decode(new Uint8Array(bytes));
+}
+
+/* ---------- recover original amounts from TaskPosted logs ---------- */
+async function recoverAmounts(tasks){
+  // tasks: settled task objects (amount 0 on-chain). TaskPosted data layout:
+  // amount (word 0), deadline (word 1), specHash (word 2), feeBpsSnapshot (word 3).
+  const found=new Map();
+  if(tasks.length===0) return found;
+  const topic0=keccakHex(TASK_POSTED_SIG);
+  const latest=Number(BigInt(await rpcCall("eth_blockNumber",[])));
+  const nowSec=Math.floor(Date.now()/1000);
+  const scan=async(from,to)=>{
+    if(from>to) return;
+    const logs=await rpcCall("eth_getLogs",[{fromBlock:"0x"+from.toString(16),toBlock:"0x"+to.toString(16),address:CONTRACT,topics:[topic0]}]);
+    for(const l of logs){
+      const id=Number(BigInt(l.topics[1]));
+      if(tasks.some(t=>t.id===id)&&!found.has(id)) found.set(id, asInt(word(l.data,0)));
+    }
+  };
+  // First try a window around each task's postedAt (Base makes a block ~every 2s).
+  for(const t of tasks){
+    if(found.has(t.id)||!t.postedAt) continue;
+    const est=latest-Math.floor((nowSec-t.postedAt)/2);
+    try{ await scan(Math.max(0,est-4000), Math.min(latest,est+4000)); }catch(e){ /* fall through to chunked scan */ }
+  }
+  // Fallback: chunked scan backwards from the tip.
+  const CHUNK=9000, MAX_BACK=700000;
+  for(let end=latest; end>Math.max(0,latest-MAX_BACK) && found.size<tasks.length; end-=CHUNK){
+    try{ await scan(Math.max(0,end-CHUNK+1), end); }catch(e){ break; }
+  }
+  return found;
+}
+
+/* ---------- rendering ---------- */
+const fmtUSDC=base=>{
+  const neg=base<0n; const v=neg?-base:base;
+  const whole=v/1000000n, frac=(v%1000000n).toString().padStart(6,"0").replace(/0+$/,"");
+  return (neg?"-":"")+whole.toString()+(frac?"."+frac:"")+" USDC";
+};
+const shortAddr=a=>a.slice(0,6)+"…"+a.slice(-4);
+const scanAddr=a=>`https://basescan.org/address/${a}`;
+function fmtDeadline(ts){
+  if(!ts) return "—";
+  const d=new Date(ts*1000);
+  const rel=Math.round((ts-Date.now()/1000)/3600);
+  const relTxt=rel>48?`in ${Math.round(rel/24)}d`:rel>=0?`in ${rel}h`:`${-rel}h ago`;
+  return d.toISOString().replace("T"," ").slice(0,16)+" ("+relTxt+")";
+}
+let allTasks=[], activeFilter="All";
+function renderFilters(){
+  const names=["All",...new Set(allTasks.map(t=>t.statusName))];
+  const box=document.getElementById("filters"); box.innerHTML="";
+  for(const n of names){
+    const b=document.createElement("button"); b.textContent=n;
+    if(n===activeFilter) b.className="on";
+    b.onclick=()=>{activeFilter=n; renderFilters(); renderRows();};
+    box.appendChild(b);
+  }
+}
+function renderRows(){
+  const tbody=document.getElementById("rows"); tbody.innerHTML="";
+  const list=allTasks.filter(t=>activeFilter==="All"||t.statusName===activeFilter);
+  for(const t of list){
+    const tr=document.createElement("tr");
+    if(t.statusName==="Open") tr.className="open";
+    let specMark="";
+    if(KNOWN_SPECS[t.id]){
+      specMark=keccakHex(KNOWN_SPECS[t.id]).toLowerCase()===t.specHash.toLowerCase()
+        ? ' <span class="ok">spec ✓</span>' : ' <span class="bad">spec ✗</span>';
+    }
+    const amt=t.amount>0n?fmtUSDC(t.amount):(t.recoveredAmount!=null?fmtUSDC(t.recoveredAmount)+' <span title="recovered from TaskPosted log">(orig.)</span>':fmtUSDC(0n));
+    tr.innerHTML=
+      `<td><a href="https://basescan.org/address/${CONTRACT}" target="_blank" rel="noopener">#${t.id}</a></td>`+
+      `<td class="st ${t.statusName}">${t.statusName}</td>`+
+      `<td>${amt}</td>`+
+      `<td>${fmtDeadline(t.deadline)}</td>`+
+      `<td class="hideS mono"><a href="${scanAddr(t.poster)}" target="_blank" rel="noopener">${shortAddr(t.poster)}</a></td>`+
+      `<td class="hideS mono">${t.worker==="0x0000000000000000000000000000000000000000"?"—":`<a href="${scanAddr(t.worker)}" target="_blank" rel="noopener">${shortAddr(t.worker)}</a>`}</td>`+
+      `<td class="hideS mono">${t.specHash.slice(0,10)}…${specMark}</td>`;
+    tbody.appendChild(tr);
+  }
+  document.getElementById("board").hidden=list.length===0;
+  document.getElementById("status").textContent=
+    list.length===0?"No tasks match this filter.":`${list.length} task(s) shown.`;
+}
+
+/* ---------- main load ---------- */
+async function load(){
+  const status=document.getElementById("status");
+  status.textContent="Loading…"; status.className="";
+  try{
+    const [verHex,nextHex]=await rpcBatch([ethCall(selector("VERSION()")),ethCall(selector("nextTaskId()"))]);
+    document.getElementById("version").textContent="· "+decodeString(verHex);
+    const next=Number(BigInt(nextHex));
+    const ids=[]; for(let i=1;i<next;i++) ids.push(i);
+    const gt=selector("getTask(uint256)");
+    const results=await rpcBatch(ids.map(id=>ethCall(gt+id.toString(16).padStart(64,"0"))));
+    allTasks=ids.map((id,i)=>{
+      const t=decodeTask(results[i]);
+      return {id,...t,statusName:STATUS_NAMES[t.status]||("Status "+t.status),recoveredAmount:null};
+    });
+    const settled=allTasks.filter(t=>t.amount===0n);
+    const recovered=await recoverAmounts(settled);
+    for(const t of allTasks) if(recovered.has(t.id)) t.recoveredAmount=recovered.get(t.id);
+    document.getElementById("updated").textContent="updated "+new Date().toLocaleTimeString();
+    renderFilters(); renderRows();
+  }catch(e){
+    status.className="err";
+    status.textContent="Could not read the contract: "+e.message+" — try another RPC endpoint above.";
+  }
+}
+document.getElementById("contractLink").textContent=CONTRACT;
+document.getElementById("contractLink").href=scanAddr(CONTRACT);
+document.getElementById("refresh").onclick=load;
+rpcInput.addEventListener("change",load);
+load();
+setInterval(load,60000);
+</script>
+</body>
+</html>
