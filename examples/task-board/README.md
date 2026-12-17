@@ -26,6 +26,7 @@ Built for bounty issue #24 (W1-1). Plain HTML/JS, no build step, no dependencies
    A log is accepted only when its `specHash` matches the task's. The page shows the posted amount
    with the amount the contract still holds underneath (`in escrow` / `N still held`); if a log
    cannot be found it says `settled, posted amount not recovered` instead of guessing.
+   The BaseScan column links the task to that posting transaction when it was found, and to the contract otherwise.
 6. RPC endpoints are tried in order with failover: `https://mainnet.base.org`, `https://base-rpc.publicnode.com`, `https://base.llamarpc.com`. A 429 or a JSON-RPC error moves to the next endpoint; if all fail the page shows the reason and asks for a reload. There is no polling or auto-refresh, so the page does not hammer the RPC. No public endpoint accepts more than 50,000 blocks per `eth_getLogs`, which caps the log window.
 
 ## Run locally
