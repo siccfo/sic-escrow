@@ -26,6 +26,7 @@
   tr.open td:first-child { box-shadow:inset 3px 0 0 var(--open); }
   .mono { font-family:ui-monospace, SFMono-Regular, Menlo, monospace; font-size:12px; word-break:break-all; }
   .tag { display:inline-block; padding:1px 8px; border-radius:999px; border:1px solid var(--line); font-size:12px; white-space:nowrap; }
+  .sub2 { display:block; color:var(--muted); font-size:11px; }
   .empty { color:var(--muted); padding:24px 0; }
   footer { margin:28px auto 48px; color:var(--muted); font-size:12px; }
 </style>
@@ -46,13 +47,13 @@
   <div id="error" class="error" hidden></div>
   <table>
     <thead>
-      <tr><th>Task</th><th>Status</th><th>Amount</th><th>Deadline</th><th>Poster</th><th>Worker</th><th>Spec hash</th><th>BaseScan</th></tr>
+      <tr><th>Task</th><th>Status</th><th>Amount (posted)</th><th>Deadline</th><th>Poster</th><th>Worker</th><th>Spec hash</th><th>BaseScan</th></tr>
     </thead>
     <tbody id="rows"></tbody>
   </table>
   <p id="empty" class="empty" hidden>No tasks match this filter.</p>
 </main>
-<footer>Read with two contract calls (nextTaskId, getTask) batched into one JSON-RPC request per 100 tasks, with RPC failover. Open tasks are highlighted. Deadlines are shown in UTC with a relative time.</footer>
+<footer>Tasks are read with two contract calls (nextTaskId, getTask) batched into one JSON-RPC request per 100 tasks, with RPC failover. Because settlement zeroes task.amount, the original deposit is read back from each task&rsquo;s TaskPosted log in a single bounded 50,000-block window (a second window only if the estimate misses), using the measured block time - never an unbounded scan. The main figure is the posted amount; the line under it is what the contract still holds. Open tasks are highlighted and deadlines are shown in UTC with a relative time.</footer>
 <script>
 (function () {
   "use strict";
@@ -61,6 +62,10 @@
   var RPCS = ["https://mainnet.base.org", "https://base-rpc.publicnode.com", "https://base.llamarpc.com"];
   var SEL_NEXT = "0xfdc3d8d7";
   var SEL_TASK = "0x1d65e77e";
+  // TaskPosted(uint256 indexed taskId, address indexed poster, uint256 amount, uint64 deadline, bytes32 specHash, uint16 feeBpsSnapshot)
+  var TOPIC_POST = "0x07de8ee6900cae3cc430b65d983b76e725019e9352ace666ad09cfbafe5c0c96";
+  var LOG_SPAN = 5000000;   // blocks used to measure the recent block time
+  var LOG_WINDOW = 25000;   // blocks per side, so one eth_getLogs covers 50,000 blocks
   var USDC_DECIMALS = 6;
   var STATUS = ["None", "Open", "Assigned", "Submitted", "Disputed", "Accepted", "Refunded", "Resolved", "Cancelled"];
 
@@ -88,6 +93,7 @@
       poster: "0x" + w[0].slice(24),
       worker: "0x" + w[1].slice(24),
       amount: BigInt("0x" + w[2]),
+      posted: null,
       deadline: toNum(w[3]),
       postedAt: toNum(w[4]),
       submittedAt: toNum(w[5]),
@@ -174,6 +180,77 @@
     });
   }
 
+
+  function blockClock() {
+    return failover(function (url) {
+      return post(url, { jsonrpc: "2.0", id: 1, method: "eth_blockNumber", params: [] }).then(function (j) {
+        if (j.error) { throw new Error(j.error.message || "eth_blockNumber error"); }
+        var latest = Number(BigInt(j.result));
+        var ref = latest > LOG_SPAN ? latest - LOG_SPAN : 0;
+        if (!ref) { throw new Error("chain too short to measure block time"); }
+        return post(url, [
+          { jsonrpc: "2.0", id: 1, method: "eth_getBlockByNumber", params: ["0x" + latest.toString(16), false] },
+          { jsonrpc: "2.0", id: 2, method: "eth_getBlockByNumber", params: ["0x" + ref.toString(16), false] }
+        ]).then(function (res) {
+          var list = Array.isArray(res) ? res : [res];
+          var byId = {};
+          list.forEach(function (r) {
+            if (r.error) { throw new Error(r.error.message || "eth_getBlockByNumber error"); }
+            byId[r.id] = r.result;
+          });
+          var latestTs = Number(BigInt(byId[1].timestamp));
+          var refTs = Number(BigInt(byId[2].timestamp));
+          var secs = (latestTs - refTs) / (latest - ref);
+          if (!(secs > 0)) { throw new Error("could not measure block time"); }
+          return { ref: ref, refTs: refTs, secsPerBlock: secs };
+        });
+      });
+    });
+  }
+
+  function readPostLogs(url, taskId, lo, hi) {
+    return post(url, {
+      jsonrpc: "2.0", id: 1, method: "eth_getLogs",
+      params: [{ address: CONTRACT, fromBlock: "0x" + lo.toString(16), toBlock: "0x" + hi.toString(16), topics: [TOPIC_POST, "0x" + pad32(taskId)] }]
+    }).then(function (j) {
+      if (j.error) { throw new Error(j.error.message || "eth_getLogs error"); }
+      return j.result || [];
+    });
+  }
+
+  // getTask() returns amount 0 once a task settles (_close zeroes it), so the original
+  // deposit is read back from its TaskPosted log. Each task costs one bounded eth_getLogs
+  // window (two if the estimate misses) centred on postedAt using the measured block time.
+  function recoverPosted(tasks) {
+    var need = tasks.filter(function (t) { return t.postedAt > 0; });
+    if (!need.length) { return Promise.resolve(); }
+    return blockClock().then(function (clock) {
+      var chain = Promise.resolve();
+      need.forEach(function (t) {
+        chain = chain.then(function () {
+          var est = clock.ref + Math.round((t.postedAt - clock.refTs) / clock.secsPerBlock);
+          if (!(est > 0)) { return; }
+          function readWindow(lo, hi) {
+            return failover(function (url) { return readPostLogs(url, t.id, lo, hi); });
+          }
+          return readWindow(Math.max(0, est - (LOG_WINDOW - 1)), est + LOG_WINDOW).then(function (logs) {
+            if (logs.length || est <= LOG_WINDOW) { return logs; }
+            return readWindow(Math.max(0, est - 3 * LOG_WINDOW), est - LOG_WINDOW);
+          }).catch(function () { return []; }).then(function (logs) {
+            (logs || []).some(function (l) {
+              var body = l.data.slice(2);
+              if ("0x" + body.slice(128, 192) !== t.specHash) { return false; }
+              t.posted = BigInt("0x" + body.slice(0, 64));
+              t.postedBlock = Number(BigInt(l.blockNumber));
+              return true;
+            });
+          });
+        });
+      });
+      return chain;
+    });
+  }
+
   function setState(text) { document.getElementById("state").textContent = text; }
 
   function showError(err) {
@@ -202,6 +279,9 @@
       return chain.then(function (all) {
         TASKS = all.reverse();
         render();
+        return recoverPosted(TASKS).then(render).catch(function (err) {
+          setState(TASKS.length + " tasks - posted amounts not recovered (" + err.message + ")");
+        });
       });
     }).catch(showError);
   }
@@ -227,7 +307,17 @@
       tag.textContent = statusName(t.status);
       tdStatus.appendChild(tag);
       var tdAmount = document.createElement("td");
-      tdAmount.textContent = usdc(t.amount);
+      var amountMain = document.createElement("span");
+      amountMain.textContent = usdc(t.posted !== null ? t.posted : t.amount);
+      tdAmount.appendChild(amountMain);
+      var amountSub = document.createElement("span");
+      amountSub.className = "sub2";
+      if (t.posted !== null) {
+        amountSub.textContent = t.amount === t.posted ? "in escrow" : usdc(t.amount) + " still held";
+      } else if (t.amount === BigInt(0)) {
+        amountSub.textContent = "settled, posted amount not recovered";
+      }
+      if (amountSub.textContent) { tdAmount.appendChild(amountSub); }
       var tdDeadline = document.createElement("td");
       tdDeadline.textContent = utc(t.deadline) + (t.deadline ? " (" + relative(t.deadline) + ")" : "");
       var tdPoster = document.createElement("td");
