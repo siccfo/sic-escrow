@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SIC Task Board — Base mainnet</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <div>
+    <h1>SIC Task Board</h1>
+    <p class="sub">Read-only view of <code>SICEscrow</code> on Base mainnet. No wallet, no keys, no backend.</p>
+  </div>
+  <div class="meta">
+    <span id="version" class="pill">version …</span>
+    <span id="block" class="pill">block …</span>
+    <button id="refresh" type="button">Refresh</button>
+  </div>
+</header>
+
+<section class="summary">
+  <div><span class="label">Contract</span> <a id="contract-link" target="_blank" rel="noopener">…</a></div>
+  <div><span class="label">Tasks</span> <span id="task-count">…</span></div>
+  <div><span class="label">Still in escrow</span> <span id="total-escrowed">…</span> USDC</div>
+  <div><span class="label">RPC</span> <span id="rpc-used">…</span></div>
+</section>
+
+<div id="error" class="error" hidden></div>
+
+<nav class="filters" aria-label="Filter by status">
+  <button data-filter="all" class="active">All</button>
+  <button data-filter="active">Open / in progress</button>
+  <button data-filter="completed">Completed</button>
+  <button data-filter="Open">Open</button>
+  <button data-filter="Assigned">Assigned</button>
+  <button data-filter="Submitted">Submitted</button>
+  <button data-filter="Disputed">Disputed</button>
+  <button data-filter="Accepted">Accepted</button>
+  <button data-filter="Refunded">Refunded</button>
+  <button data-filter="Resolved">Resolved</button>
+  <button data-filter="Cancelled">Cancelled</button>
+</nav>
+
+<main>
+  <div id="loading" class="loading">Loading tasks from Base mainnet…</div>
+  <div id="board" class="board"></div>
+</main>
+
+<footer>
+  <p>
+    Contract <a id="footer-contract" target="_blank" rel="noopener"></a> ·
+    Source: <a href="https://github.com/siccfo/sic-escrow">siccfo/sic-escrow</a> ·
+    MIT licensed · no tracking, no third-party scripts.
+  </p>
+  <p class="note">Amount shows what is still locked in escrow for the task (USDC, 6 decimals). Completed tasks show 0 once paid out.</p>
+</footer>
+
+<script type="module" src="main.js"></script>
+</body>
+</html>
