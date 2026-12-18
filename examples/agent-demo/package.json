@@ -1,0 +1,14 @@
+{
+  "name": "sic-agent-demo",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Autonomous two-agent SIC escrow demo: post-and-assign, submit, accept and finalize through the SDK. Dry-run by default; local Anvil with MockUSDC on --execute.",
+  "license": "MIT",
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "viem": "^2.38.0"
+  }
+}

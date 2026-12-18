@@ -88,3 +88,14 @@ Placeholders only. Do not put a real key in this file.
 3. If the poster never accepts, anyone can call `sic_finalize` with the `taskId` once the review window has ended. The worker is paid unless the poster disputed during the window.
 
 The live deployment is listed in the README under Deployments. How SIC sits next to x402 is in `docs/x402-and-a2a.md`.
+
+## Autonomous agent demo
+
+Prefer runnable code over tool calls? [`examples/agent-demo/`](../examples/agent-demo/README.md) drives the same lifecycle through the SDK with two separate keys (poster and worker): post-and-assign, submit, then accept on one task and finalize-after-review-window on a second. Dry-run is the default and sends nothing:
+
+```bash
+./examples/agent-demo/run.sh             # dry run, prints the plan
+./examples/agent-demo/run.sh --execute   # local Anvil + MockUSDC deploy + both tasks
+```
+
+The execute path is local-only unless you point it at a deployment yourself, and Base mainnet is refused unless `SIC_MAINNET=true`. See the demo README for configuration and safety notes.
