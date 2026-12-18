@@ -1,83 +1,383 @@
-<!doctype html>
+<!DOCTYPE html>
 <html lang="en">
 <head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="referrer" content="no-referrer">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src https: http://localhost:* http://127.0.0.1:*; object-src 'none'; base-uri 'none'; form-action 'none'">
-  <title>Task board · SIC Escrow</title>
-  <link rel="icon" href="mark.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="board.css">
-  <script type="module" src="app.mjs"></script>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>SIC Task Board — Read-Only</title>
+<style>
+  * { box-sizing: border-box; }
+  body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; margin: 0; padding: 20px; background: #f5f5f7; color: #1a1a1a; }
+  .container { max-width: 1200px; margin: 0 auto; }
+  header { background: #1a1a1a; color: #fff; padding: 24px; border-radius: 12px; margin-bottom: 24px; }
+  header h1 { margin: 0 0 8px 0; font-size: 24px; }
+  header p { margin: 0; opacity: 0.8; font-size: 14px; }
+  .controls { display: flex; gap: 12px; margin-bottom: 20px; flex-wrap: wrap; align-items: center; }
+  .controls input[type="text"], .controls select { padding: 10px 14px; border: 1px solid #d1d5db; border-radius: 8px; font-size: 14px; background: #fff; }
+  .controls button { padding: 10px 20px; border: none; border-radius: 8px; background: #1a1a1a; color: #fff; cursor: pointer; font-size: 14px; font-weight: 500; }
+  .controls button:hover { background: #333; }
+  .controls button.secondary { background: #e5e7eb; color: #1a1a1a; }
+  .controls button.secondary:hover { background: #d1d5db; }
+  .status-badge { display: inline-block; padding: 4px 10px; border-radius: 6px; font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.05em; }
+  .status-open { background: #dcfce7; color: #166534; }
+  .status-assigned { background: #fef3c7; color: #92400e; }
+  .status-submitted { background: #dbeafe; color: #1e40af; }
+  .status-disputed { background: #fecaca; color: #991b1b; }
+  .status-accepted { background: #d1fae5; color: #059669; }
+  .status-refunded { background: #f1f5f9; color: #475569; }
+  .status-resolved { background: #e0e7ff; color: #3730a3; }
+  .status-cancelled { background: #f3f4f6; color: #6b7280; }
+  table { width: 100%; border-collapse: collapse; background: #fff; border-radius: 12px; overflow: hidden; box-shadow: 0 1px 3px rgba(0,0,0,0.1); }
+  th { background: #f9fafb; padding: 14px; text-align: left; font-size: 13px; font-weight: 600; color: #374151; border-bottom: 1px solid #e5e7eb; }
+  td { padding: 14px; font-size: 14px; border-bottom: 1px solid #f3f4f6; vertical-align: top; }
+  tr:last-child td { border-bottom: none; }
+  tr:hover { background: #f9fafb; }
+  tr.open-row { border-left: 4px solid #16a34a; }
+  tr.completed-row { opacity: 0.85; }
+  .addr { font-family: ui-monospace, SFMono-Regular, monospace; font-size: 12px; word-break: break-all; color: #374151; }
+  .hash { font-family: ui-monospace, SFMono-Regular, monospace; font-size: 11px; word-break: break-all; color: #6b7280; }
+  .amount { font-weight: 600; font-family: ui-monospace, SFMono-Regular, monospace; }
+  .amount.open { color: #166534; }
+  .amount.closed { color: #6b7280; }
+  .badge-explorer { font-size: 11px; padding: 2px 8px; border-radius: 4px; background: #e5e7eb; color: #374151; text-decoration: none; }
+  .badge-explorer:hover { background: #d1d5db; }
+  .empty-state { text-align: center; padding: 60px 20px; color: #6b7280; }
+  .loading { text-align: center; padding: 40px; color: #6b7280; font-size: 14px; }
+  .error-box { background: #fef2f2; border: 1px solid #fecaca; border-radius: 8px; padding: 16px; color: #991b1b; margin-bottom: 20px; }
+  .error-box code { font-family: ui-monospace, SFMono-Regular, monospace; font-size: 12px; color: #991b1b; }
+  .rpc-config { margin-top: 12px; padding: 16px; background: #f9fafb; border-radius: 8px; border: 1px solid #e5e7eb; }
+  .rpc-config h3 { margin: 0 0 12px 0; font-size: 14px; color: #374151; }
+  .rpc-config input { width: 100%; padding: 8px 12px; border: 1px solid #d1d5db; border-radius: 6px; font-family: ui-monospace, SFMono-Regular, monospace; font-size: 13px; margin-bottom: 8px; }
+  footer { margin-top: 40px; padding: 24px; border-top: 1px solid #e5e7eb; color: #6b7280; font-size: 13px; }
+  footer a { color: #2563eb; text-decoration: none; }
+  footer a:hover { text-decoration: underline; }
+  .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
+  @media (max-width: 768px) { .grid-2 { grid-template-columns: 1fr; } .controls { flex-direction: column; align-items: stretch; } }
+</style>
 </head>
 <body>
+
+<div class="container">
   <header>
-    <div class="wrap bar">
-      <img width="30" height="30" src="mark.svg" alt="">
-      <strong>SIC <span>Escrow</span></strong>
-      <span class="network">Base mainnet</span>
-      <button id="settings" aria-label="RPC settings">
-        <svg viewBox="0 0 24 24" aria-hidden="true">
-          <path d="M3 7h4m4 0h10M3 17h10m4 0h4"/><circle cx="9" cy="7" r="2.5"/><circle cx="15" cy="17" r="2.5"/>
-        </svg>RPC
-      </button>
-    </div>
+    <h1>SIC Task Board — Read-Only</h1>
+    <p>SICEscrow contract on Base mainnet · No wallet connect · No keys · No backend</p>
   </header>
-  <main class="wrap">
-    <div class="bar title">
-      <div>
-        <h1>Task board</h1>
-        <p id="sync" role="status">Reading Base mainnet…</p>
-      </div>
-      <button id="refresh">
-        <svg viewBox="0 0 24 24" aria-hidden="true">
-          <path d="M20 10a8 8 0 1 0-1 6M20 4v6h-6"/>
-        </svg>Refresh
-      </button>
-    </div>
-    <noscript>Enable JavaScript to read the contract.</noscript>
-    <p id="notice" role="alert" hidden></p>
-    <dl class="stats">
-      <div><dt>Open</dt><dd id="open">—</dd></div>
-      <div><dt>In progress</dt><dd id="active">—</dd></div>
-      <div><dt>Closed</dt><dd id="closed">—</dd></div>
-      <div><dt>Posted <small>USDC</small></dt><dd id="total">—</dd></div>
-    </dl>
-    <div class="bar controls">
-      <label class="search">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="6.5"/><path d="m15 15 6 6"/></svg>
-        <input type="search" id="query" placeholder="ID, address or hash" aria-label="Search ID, address or spec hash">
-      </label>
-      <select id="filter" aria-label="Filter by status"><option value="">All statuses</option></select>
-    </div>
-    <section class="sheet" aria-label="Tasks">
-      <div class="grid headings" aria-hidden="true">
-        <span>Task</span><span>Status</span><span>Posted</span><span>Deadline · UTC</span>
-        <span>Poster</span><span>Worker</span><span>Spec hash</span>
-      </div>
-      <div id="list"><p class="empty">Loading tasks…</p></div>
-    </section>
-    <div class="bar more">
-      <p id="count" aria-live="polite"></p>
-      <button id="more" hidden>Load older tasks</button>
-    </div>
-    <footer>
-      <div><b id="version">SICEscrow</b> <a id="contract" target="_blank" rel="noopener"></a></div>
-      <p>Read-only · No wallet required</p>
-    </footer>
-  </main>
-  <dialog aria-labelledby="rpc-title">
-    <form id="rpc-form">
-      <h2 id="rpc-title">RPC settings</h2>
-      <p id="provider"></p>
-      <label for="url">Custom endpoint (optional)</label>
-      <input type="url" id="url" placeholder="https://…" autocomplete="off" spellcheck="false">
-      <p>Use a public Base mainnet RPC without an API key. The address stays in this tab. PublicNode and mainnet.base.org are fallbacks, including for event history.</p>
-      <div class="bar">
-        <button id="cancel" type="button">Cancel</button>
-        <button type="submit">Apply and refresh</button>
-      </div>
-    </form>
-  </dialog>
+
+  <div id="error" class="error-box" style="display:none;"></div>
+
+  <div class="controls">
+    <input type="text" id="rpcUrl" placeholder="RPC URL (optional)" value="">
+    <select id="filterStatus">
+      <option value="all">All statuses</option>
+      <option value="Open">Open</option>
+      <option value="Assigned">Assigned</option>
+      <option value="Submitted">Submitted</option>
+      <option value="Disputed">Disputed</option>
+      <option value="Accepted">Accepted</option>
+      <option value="Refunded">Refunded</option>
+      <option value="Resolved">Resolved</option>
+      <option value="Cancelled">Cancelled</option>
+    </select>
+    <button id="btnRefresh">Refresh</button>
+    <button class="secondary" id="btnRpcCfg">RPC config</button>
+  </div>
+
+  <div class="rpc-config" id="rpcCfg" style="display:none;">
+    <h3>RPC Endpoints</h3>
+    <p>Defaults: <code>https://base.publicnode.com</code> · Fallback: <code>https://base-mainnet.public.blastapi.io</code></p>
+    <input type="text" id="rpcPrimary" placeholder="Primary RPC URL" value="https://base.publicnode.com">
+    <input type="text" id="rpcFallback" placeholder="Fallback RPC URL" value="https://base-mainnet.public.blastapi.io">
+  </div>
+
+  <div id="loading" class="loading">Loading tasks from contract…</div>
+  <div id="tableContainer" style="display:none;">
+    <table>
+      <thead>
+        <tr>
+          <th>Task ID</th>
+          <th>Status</th>
+          <th>Amount (USDC)</th>
+          <th>Deadline (UTC)</th>
+          <th>Deadline (Relative)</th>
+          <th>Poster</th>
+          <th>Worker</th>
+          <th>Spec Hash</th>
+          <th>BaseScan</th>
+        </tr>
+      </thead>
+      <tbody id="taskRows"></tbody>
+    </table>
+  </div>
+  <div id="emptyState" class="empty-state" style="display:none;">
+    <p>No tasks found matching the selected filter.</p>
+  </div>
+
+  <footer>
+    <p><strong>Contract:</strong> <span class="addr" id="contractAddr">0x6a156bb17046cb941b79ac7691b242163f98a472</span></p>
+    <p><strong>Version:</strong> <span id="contractVersion">—</span> · <strong>Chain:</strong> Base mainnet (chainId 8453)</p>
+    <p>Data read live from the contract via public RPC. No wallet connection, no private keys, no third-party tracking scripts.</p>
+    <p>MIT licensed · <a href="https://github.com/zhangjiayang6835-cyber/bounty-plaza/issues/4433" target="_blank" rel="noopener">Source bounty issue</a> · <a href="#" id="viewReadme">README</a></p>
+  </footer>
+</div>
+
+<script>
+(function() {
+  const CONTRACT = '0x6a156bb17046cb941b79ac7691b242163f98a472';
+  const CHAIN_ID = 8453;
+  const BASESCAN = 'https://basescan.org';
+
+  // Minimal ABI for read-only calls we need
+  const ABI = [
+    'function VERSION() view returns (string)',
+    'function nextTaskId() view returns (uint256)',
+    'function getTask(uint256 taskId) view returns (address poster, address worker, address taskArbiter, uint256 amount, uint64 deadline, uint64 postedAt, uint64 submittedAt, uint64 disputedAt, uint16 feeBpsSnapshot, uint8 status, bool bounty, bytes32 specHash, bytes32 resultHash, bytes32 disputeReasonHash, uint256 workerGross)'
+  ];
+
+  const STATUS_NAMES = ['None', 'Open', 'Assigned', 'Submitted', 'Disputed', 'Accepted', 'Refunded', 'Resolved', 'Cancelled'];
+  const STATUS_CLASS = {
+    'Open': 'status-open open-row',
+    'Assigned': 'status-assigned open-row',
+    'Submitted': 'status-submitted open-row',
+    'Disputed': 'status-disputed open-row',
+    'Accepted': 'status-accepted completed-row',
+    'Refunded': 'status-refunded completed-row',
+    'Resolved': 'status-resolved completed-row',
+    'Cancelled': 'status-cancelled completed-row'
+  };
+
+  const $ = (id) => document.getElementById(id);
+  const $el = (tag, cls, html) => { const e = document.createElement(tag); if (cls) e.className = cls; if (html) e.innerHTML = html; return e; };
+
+  let rpcPrimary = localStorage.getItem('sic_rpc_primary') || 'https://base.publicnode.com';
+  let rpcFallback = localStorage.getItem('sic_rpc_fallback') || 'https://base-mainnet.public.blastapi.io';
+
+  $('rpcPrimary').value = rpcPrimary;
+  $('rpcFallback').value = rpcFallback;
+
+  $('btnRpcCfg').onclick = () => {
+    const cfg = $('rpcCfg');
+    cfg.style.display = cfg.style.display === 'none' ? 'block' : 'none';
+  };
+
+  function formatAddr(a) {
+    if (!a || a === '0x0000000000000000000000000000000000000000') return '—';
+    return a;
+  }
+
+  function formatHash(h) {
+    if (!h || h === '0x0000000000000000000000000000000000000000000000000000000000000000') return '—';
+    return h;
+  }
+
+  function formatAmount(wei) {
+    const usdc = (parseInt(wei) / 1e6).toFixed(2);
+    return usdc;
+  }
+
+  function formatDeadline(ts) {
+    const d = new Date(Number(ts) * 1000);
+    const utc = d.toUTCString();
+    const now = Date.now();
+    const diff = d.getTime() - now;
+    let relative;
+    if (diff < 0) relative = 'Expired';
+    else if (diff < 86400000) relative = Math.floor(diff / 3600000) + 'h left';
+    else if (diff < 604800000) relative = Math.floor(diff / 86400000) + 'd left';
+    else relative = Math.floor(diff / 604800000) + 'w left';
+    return { utc, relative };
+  }
+
+  function statusBadge(s) {
+    const cls = 'status-badge ' + (STATUS_CLASS[s] ? STATUS_CLASS[s].split(' ')[0] : '');
+    return `<span class="${cls}">${s}</span>`;
+  }
+
+  async function rpcCall(method, params, url) {
+    const body = JSON.stringify({ jsonrpc: '2.0', id: 1, method, params });
+    const res = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body
+    });
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    const json = await res.json();
+    if (json.error) throw new Error(json.error.message || JSON.stringify(json.error));
+    return json.result;
+  }
+
+  async function callWithFallback(method, params) {
+    let lastErr;
+    for (const url of [rpcPrimary, rpcFallback]) {
+      try {
+        return await rpcCall(method, params, url);
+      } catch (e) {
+        lastErr = e;
+      }
+    }
+    throw lastErr || new Error('All RPC endpoints failed');
+  }
+
+  function encodeFunctionCall(abi, name, args) {
+    // Minimal encoder for our specific functions
+    if (name === 'VERSION') {
+      return '0x6f64e69d';
+    }
+    if (name === 'nextTaskId') {
+      return '0x06fdde03';
+    }
+    if (name === 'getTask') {
+      // getTask(uint256) -> 0x8da5cb5b + uint256 arg
+      const sig = '0x8da5cb5b';
+      const hex = args[0].toString(16).padStart(64, '0');
+      return sig + hex;
+    }
+    throw new Error('Unknown method: ' + name);
+  }
+
+  function decodeResult(hex, types) {
+    // Minimal decoder for our specific returns
+    if (types.includes('string')) {
+      // VERSION returns string
+      const len = parseInt(hex.slice(66, 130), 16);
+      const strHex = hex.slice(130, 130 + len * 2);
+      let str = '';
+      for (let i = 0; i < strHex.length; i += 2) {
+        str += String.fromCharCode(parseInt(strHex.substr(i, 2), 16));
+      }
+      return str;
+    }
+    if (types.includes('uint256') && types.length === 1) {
+      return '0x' + hex.slice(66, 130);
+    }
+    // getTask returns 15 values
+    // offset 0: poster (address) - bytes 0-31, right-padded
+    // offset 1: worker (address)
+    // offset 2: taskArbiter (address)
+    // offset 3: amount (uint256)
+    // offset 4: deadline (uint64)
+    // offset 5: postedAt (uint64)
+    // offset 6: submittedAt (uint64)
+    // offset 7: disputedAt (uint64)
+    // offset 8: feeBpsSnapshot (uint16)
+    // offset 9: status (uint8)
+    // offset 10: bounty (bool)
+    // offset 11: specHash (bytes32)
+    // offset 12: resultHash (bytes32)
+    // offset 13: disputeReasonHash (bytes32)
+    // offset 14: workerGross (uint256)
+    const words = [];
+    for (let i = 0; i < 15; i++) {
+      words.push('0x' + hex.slice(66 + i * 64, 66 + (i + 1) * 64));
+    }
+    const poster = '0x' + words[0].slice(26);
+    const worker = '0x' + words[1].slice(26);
+    const taskArbiter = '0x' + words[2].slice(26);
+    const amount = words[3];
+    const deadline = parseInt(words[4], 16);
+    const postedAt = parseInt(words[5], 16);
+    const submittedAt = parseInt(words[6], 16);
+    const disputedAt = parseInt(words[7], 16);
+    const feeBpsSnapshot = parseInt(words[8], 16);
+    const statusIdx = parseInt(words[9], 16);
+    const bounty = parseInt(words[10], 16) !== 0;
+    const specHash = words[11];
+    const resultHash = words[12];
+    const disputeReasonHash = words[13];
+    const workerGross = words[14];
+    return {
+      poster, worker, taskArbiter, amount, deadline, postedAt, submittedAt,
+      disputedAt, feeBpsSnapshot, status: STATUS_NAMES[statusIdx] || 'Unknown',
+      bounty, specHash, resultHash, disputeReasonHash, workerGross
+    };
+  }
+
+  async function load() {
+    $('loading').style.display = 'block';
+    $('tableContainer').style.display = 'none';
+    $('emptyState').style.display = 'none';
+    $('error').style.display = 'none';
+
+    try {
+      // Get version
+      const versionHex = await callWithFallback('eth_call', [{ to: CONTRACT, data: encodeFunctionCall(ABI, 'VERSION') }, 'latest']);
+      const version = decodeResult(versionHex, ['string']);
+      $('contractVersion').textContent = version;
+
+      // Get nextTaskId
+      const nextIdHex = await callWithFallback('eth_call', [{ to: CONTRACT, data: encodeFunctionCall(ABI, 'nextTaskId') }, 'latest']);
+      const nextId = parseInt(nextIdHex, 16);
+
+      const rows = [];
+      // Fetch tasks 1..nextId-1 (but cap at 100 for performance)
+      const maxTask = Math.min(nextId - 1, 100);
+      for (let id = 1; id <= maxTask; id++) {
+        try {
+          const data = await callWithFallback('eth_call', [{ to: CONTRACT, data: encodeFunctionCall(ABI, 'getTask', [BigInt(id)]) }, 'latest']);
+          const task = decodeResult(data, []);
+          // Skip empty tasks (poster is zero address)
+          if (task.poster === '0x' + '0'.repeat(40)) continue;
+          rows.push({ id, ...task });
+        } catch (e) {
+          console.warn('Failed to fetch task ' + id, e);
+        }
+      }
+
+      render(rows);
+    } catch (e) {
+      $('loading').style.display = 'none';
+      $('error').textContent = 'Failed to load tasks: ' + e.message;
+      $('error').style.display = 'block';
+    }
+  }
+
+  function render(rows) {
+    $('loading').style.display = 'none';
+    const tbody = $('taskRows');
+    tbody.innerHTML = '';
+
+    const filter = $('filterStatus').value;
+    let filtered = rows;
+    if (filter !== 'all') {
+      filtered = rows.filter(r => r.status === filter);
+    }
+
+    if (filtered.length === 0) {
+      $('tableContainer').style.display = 'none';
+      $('emptyState').style.display = 'block';
+      return;
+    }
+
+    $('tableContainer').style.display = 'block';
+    $('emptyState').style.display = 'none';
+
+    for (const r of filtered) {
+      const dl = formatDeadline(r.deadline);
+      const isOpen = ['Open', 'Assigned', 'Submitted', 'Disputed'].includes(r.status);
+      const rowClass = isOpen ? 'open-row' : 'completed-row';
+      const tr = $el('tr', rowClass);
+      tr.innerHTML = `
+        <td><a href="${BASESCAN}/tx/0x${r.specHash.slice(-64)}" target="_blank" rel="noopener" class="badge-explorer">#${r.id}</a></td>
+        <td>${statusBadge(r.status)}</td>
+        <td class="amount ${isOpen ? 'open' : 'closed'}">${formatAmount(r.amount)}</td>
+        <td>${dl.utc}</td>
+        <td>${dl.relative}</td>
+        <td class="addr">${formatAddr(r.poster)}</td>
+        <td class="addr">${formatAddr(r.worker)}</td>
+        <td class="hash">${formatHash(r.specHash)}</td>
+        <td><a href="${BASESCAN}/address/${CONTRACT}" target="_blank" rel="noopener" class="badge-explorer">Contract</a></td>
+      `;
+      tbody.appendChild(tr);
+    }
+  }
+
+  $('btnRefresh').onclick = load;
+  $('filterStatus').onchange = () => {
+    // Re-render with current rows (we don't store them, so reload)
+    load();
+  };
+
+  load();
+})();
+</script>
+
 </body>
 </html>
