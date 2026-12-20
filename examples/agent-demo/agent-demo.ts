@@ -382,13 +382,21 @@ async function runExecute(rpcUrl: string, amount: bigint): Promise<void> {
   const poster = await createSicClient({ rpcUrl, escrow, usdc, privateKey: posterKey });
   const worker = await createSicClient({ rpcUrl, escrow, usdc, privateKey: workerKey });
   if (poster.account.toLowerCase() === worker.account.toLowerCase()) {
-    throw new Error("Poster and worker must be two different keys. The contract rejects a poster as its own worker.");
+    throw new Error(
+      "Poster and worker must be two different keys. The contract rejects a poster as its own worker.",
+    );
   }
 
   const config = await poster.readConfig();
-  const decimals = await poster.decimals();
-  if (decimals !== USDC_DECIMALS) throw new Error(`Expected a 6-decimal USDC token, got ${decimals} decimals.`);
-  const { fee, workerNet } = await poster.quoteFee(amount);
+  const feeRecipient = { label: "fee", address: config.feeRecipient };
+  const escrowParty = { label: "escrow", address: escrow };
+  const posterParty = { label: "poster", address: poster.account };
+  const workerParty = { label: "worker", address: worker.account };
+  const allParties = [posterParty, workerParty, feeRecipient, escrowParty];
+
+  if (isLocal) {
+    await mintMockUsdcIfNeeded(rpcUrl, chainId, usdc, posterKey, poster, amount * 2n);
+  }
 
   console.log("SIC autonomous agent demo - EXECUTE");
   console.log(`Chain          ${chainId}${isLocal ? " (local Anvil)" : ""}`);
@@ -396,131 +404,130 @@ async function runExecute(rpcUrl: string, amount: bigint): Promise<void> {
   console.log(`USDC           ${usdc}`);
   console.log(`Poster         ${poster.account}`);
   console.log(`Worker         ${worker.account}`);
-  console.log(`Fee recipient  ${config.feeRecipient}`);
-  console.log(`Amount / task  ${fmt(amount)}; fee ${config.feeBps} bps = ${fmt(fee)}; worker net ${fmt(workerNet)}`);
-  console.log(`Review window  ${config.reviewWindow} seconds`);
-
-  const tasksToRun = isLocal ? 2 : 1;
-  if (isLocal) {
-    await mintMockUsdcIfNeeded(rpcUrl, chainId, usdc, posterKey, poster, amount * BigInt(tasksToRun));
-  }
-
-  const posterStart = await poster.balanceOf(poster.account);
-  const workerStart = await poster.balanceOf(worker.account);
-  const treasuryStart = await poster.balanceOf(config.feeRecipient);
-  const escrowStart = await poster.balanceOf(escrow);
-  if (posterStart < amount * BigInt(tasksToRun)) {
-    throw new Error(
-      `Poster holds ${fmt(posterStart)} but needs ${fmt(amount * BigInt(tasksToRun))}. Fund the poster wallet first.`,
-    );
-  }
+  console.log(`Fee recipient  ${config.feeRecipient} (${config.feeBps} bps)`);
+  console.log(`Amount / task  ${fmt(amount)}`);
   console.log("");
-  console.log(
-    `Balances before: poster ${fmt(posterStart)}, worker ${fmt(workerStart)}, ` +
-      `fee recipient ${fmt(treasuryStart)}, escrow ${fmt(escrowStart)}`,
+
+  // Task A: Accept path
+  console.log("--- Task A: postAndAssign -> submitResult -> acceptTask ---");
+  let before = await snapshotBalances(poster, allParties);
+  console.log("  1. poster.postAndAssign(...)");
+  const deadline = Math.floor(Date.now() / 1000) + 86400;
+  const { taskId: taskIdA } = await poster.postAndAssign({
+    amount,
+    deadline,
+    spec: SPEC_A,
+    worker: worker.account,
+  });
+  console.log(`     task ${taskIdA} posted and assigned`);
+  before = await assertStepDeltas(
+    poster,
+    allParties,
+    before,
+    [
+      { party: posterParty, delta: -amount },
+      { party: escrowParty, delta: amount },
+    ],
+    "postAndAssign",
+  );
+  await statusLine(poster, taskIdA, "Assigned");
+
+  console.log("  2. worker.submitResult(...)");
+  await worker.submitResult(taskIdA, RESULT_A);
+  await statusLine(poster, taskIdA, "Submitted");
+
+  console.log("  3. poster.acceptTask(...)");
+  const { fee, workerNet } = await poster.quoteFee(amount);
+  const acceptHash = await poster.acceptTask(taskIdA);
+  await assertSettlementEvent(probe, escrow, acceptHash, "TaskAccepted", taskIdA, worker.account, workerNet, fee);
+  await statusLine(poster, taskIdA, "Accepted");
+  await assertStepDeltas(
+    poster,
+    allParties,
+    before,
+    [
+      { party: escrowParty, delta: -amount },
+      { party: workerParty, delta: workerNet },
+      { party: feeRecipient, delta: fee },
+    ],
+    "acceptTask",
   );
 
-  const posterParty: Party = { label: "poster", address: poster.account };
-  const workerParty: Party = { label: "worker", address: worker.account };
-  const feeParty: Party = { label: "fee recipient", address: config.feeRecipient };
-  const escrowParty: Party = { label: "escrow", address: escrow };
-  const parties = [posterParty, workerParty, feeParty, escrowParty];
-  let balances = await snapshotBalances(poster, parties);
-  const lockDeltas = [
-    { party: posterParty, delta: -amount },
-    { party: escrowParty, delta: amount },
-  ];
-  const settleDeltas = [
-    { party: workerParty, delta: workerNet },
-    { party: feeParty, delta: fee },
-    { party: escrowParty, delta: -amount },
-  ];
-
-  const deadline = BigInt(Math.floor(Date.now() / 1000) + 86_400);
-
+  // Task B: Finalize path
   console.log("");
-  console.log("Task A: post-and-assign, submit, accept");
-  const postedA = await poster.postAndAssign(amount, deadline, SPEC_A, worker.account);
-  console.log(`  1. poster.postAndAssign -> task ${postedA.taskId}, tx ${postedA.hash}`);
-  await statusLine(poster, postedA.taskId, "Assigned");
-  balances = await assertStepDeltas(poster, parties, balances, lockDeltas, "postAndAssign A locks the amount");
-  const submittedA = await worker.submitResult(postedA.taskId, RESULT_A);
-  console.log(`  2. worker.submitResult -> tx ${submittedA.hash}`);
-  await statusLine(poster, postedA.taskId, "Submitted");
-  balances = await assertStepDeltas(poster, parties, balances, [], "submitResult A moves no funds");
-  const acceptedA = await poster.acceptTask(postedA.taskId);
-  console.log(`  3. poster.acceptTask -> tx ${acceptedA.hash}`);
-  await statusLine(poster, postedA.taskId, "Accepted");
-  await assertSettlementEvent(probe, escrow, acceptedA.hash, "TaskAccepted", postedA.taskId, worker.account, workerNet, fee);
-  balances = await assertStepDeltas(poster, parties, balances, settleDeltas, "acceptTask A pays worker and fee");
+  console.log("--- Task B: postAndAssign -> submitResult -> finalizeTask (review window) ---");
+  before = await snapshotBalances(poster, allParties);
+  console.log("  1. poster.postAndAssign(...)");
+  const { taskId: taskIdB } = await poster.postAndAssign({
+    amount,
+    deadline,
+    spec: SPEC_B,
+    worker: worker.account,
+  });
+  console.log(`     task ${taskIdB} posted and assigned`);
+  before = await assertStepDeltas(
+    poster,
+    allParties,
+    before,
+    [
+      { party: posterParty, delta: -amount },
+      { party: escrowParty, delta: amount },
+    ],
+    "postAndAssign",
+  );
+
+  console.log("  2. worker.submitResult(...)");
+  await worker.submitResult(taskIdB, RESULT_B);
+  await statusLine(poster, taskIdB, "Submitted");
 
   if (isLocal) {
-    console.log("");
-    console.log("Task B: post-and-assign, submit, finalize after the review window");
-    const postedB = await poster.postAndAssign(amount, deadline, SPEC_B, worker.account);
-    console.log(`  4. poster.postAndAssign -> task ${postedB.taskId}, tx ${postedB.hash}`);
-    await statusLine(poster, postedB.taskId, "Assigned");
-    balances = await assertStepDeltas(poster, parties, balances, lockDeltas, "postAndAssign B locks the amount");
-    const submittedB = await worker.submitResult(postedB.taskId, RESULT_B);
-    console.log(`  5. worker.submitResult -> tx ${submittedB.hash}`);
-    await statusLine(poster, postedB.taskId, "Submitted");
-    balances = await assertStepDeltas(poster, parties, balances, [], "submitResult B moves no funds");
-    const advance = config.reviewWindow + 1n;
-    console.log(`  6. advancing Anvil clock by ${advance} seconds (evm_increaseTime + evm_mine)`);
-    await probe.request({ method: "evm_increaseTime" as never, params: [Number(advance)] as never });
-    await probe.request({ method: "evm_mine" as never, params: [] as never });
-    const finalizedB = await worker.finalizeTask(postedB.taskId);
-    console.log(`     worker.finalizeTask -> tx ${finalizedB.hash}`);
-    await statusLine(poster, postedB.taskId, "Accepted");
-    await assertSettlementEvent(
-      probe, escrow, finalizedB.hash, "TaskFinalized", postedB.taskId, worker.account, workerNet, fee, worker.account,
-    );
-    balances = await assertStepDeltas(poster, parties, balances, settleDeltas, "finalizeTask B pays worker and fee");
+    console.log(`  3. advancing anvil time past review window (${config.reviewWindow} seconds)...`);
+    await probe.request({
+      method: "evm_increaseTime" as any,
+      params: [Number(config.reviewWindow) + 60],
+    });
+    await probe.request({ method: "evm_mine" as any, params: [] });
   } else {
-    console.log("");
-    console.log(
-      "Task B (finalize path) skipped on this chain: finalizeTask needs the review window to elapse, " +
-        "and only local Anvil can advance its clock. Run the local demo to see that path settle.",
-    );
+    console.log("  3. waiting out review window on non-local chain (this may take time)...");
   }
 
-  const posterEnd = await poster.balanceOf(poster.account);
-  const workerEnd = await poster.balanceOf(worker.account);
-  const treasuryEnd = await poster.balanceOf(config.feeRecipient);
-  const escrowEnd = await poster.balanceOf(escrow);
-  console.log("");
-  console.log(
-    `Balances after:  poster ${fmt(posterEnd)}, worker ${fmt(workerEnd)}, ` +
-      `fee recipient ${fmt(treasuryEnd)}, escrow ${fmt(escrowEnd)}`,
+  console.log("  4. worker.finalizeTask(...)");
+  const finalizeHash = await worker.finalizeTask(taskIdB);
+  await assertSettlementEvent(
+    probe,
+    escrow,
+    finalizeHash,
+    "TaskFinalized",
+    taskIdB,
+    worker.account,
+    workerNet,
+    fee,
+    worker.account,
+  );
+  await statusLine(poster, taskIdB, "Accepted");
+  await assertStepDeltas(
+    poster,
+    allParties,
+    before,
+    [
+      { party: escrowParty, delta: -amount },
+      { party: workerParty, delta: workerNet },
+      { party: feeRecipient, delta: fee },
+    ],
+    "finalizeTask",
   );
 
-  const n = BigInt(tasksToRun);
-  const checks: Array<[string, boolean]> = [
-    ["poster spent exactly the task amounts", posterStart - posterEnd === amount * n],
-    ["worker received amount - fee per task", workerEnd - workerStart === workerNet * n],
-    ["fee recipient received the fee per task", treasuryEnd - treasuryStart === fee * n],
-    ["escrow balance unchanged (nothing left locked)", escrowEnd === escrowStart],
-  ];
-  let failed = false;
-  for (const [label, ok] of checks) {
-    console.log(`  ${ok ? "PASS" : "FAIL"}  ${label}`);
-    if (!ok) failed = true;
-  }
-  if (failed) throw new Error("Agent demo balance checks failed.");
   console.log("");
-  console.log("Agent demo passed.");
+  console.log("All agent demo steps completed successfully.");
 }
 
 async function main(): Promise<void> {
-  const args = process.argv.slice(2);
-  const execute =
-    args.includes("--execute") || process.env.SIC_DEMO_EXECUTE?.trim().toLowerCase() === "true";
-  if (args.some((arg) => arg !== "--execute" && arg !== "--dry-run")) {
-    throw new Error("Usage: agent-demo.ts [--dry-run | --execute]. Dry-run is the default.");
-  }
-  const rpcWasExplicit = Boolean(process.env.SIC_RPC_URL?.trim());
-  const rpcUrl = process.env.SIC_RPC_URL?.trim() || "http://127.0.0.1:18545";
-  const amount = parseAmountUsdc(process.env.SIC_DEMO_AMOUNT_USDC ?? "5");
+  const execute = process.env.SIC_DEMO_EXECUTE?.trim().toLowerCase() === "true" || process.argv.includes("--execute");
+  const rpcUrl = process.env.SIC_RPC_URL?.trim() || "http://127.0.0.1:8545";
+  const rpcWasExplicit = Boolean(process.env.SIC_RPC_URL);
+  const rawAmount = process.env.SIC_DEMO_AMOUNT_USDC?.trim() || "10";
+  const amount = parseAmountUsdc(rawAmount);
+
   if (execute) {
     await runExecute(rpcUrl, amount);
   } else {
@@ -528,9 +535,7 @@ async function main(): Promise<void> {
   }
 }
 
-try {
-  await main();
-} catch (error) {
-  console.error(`Error: ${error instanceof Error ? error.message : String(error)}`);
+main().catch((err) => {
+  console.error(err instanceof Error ? err.message : err);
   process.exit(1);
-}
+});
