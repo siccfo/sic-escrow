@@ -307,6 +307,10 @@ cd sdk
 npm test
 ```
 
+## Community integrations
+
+- [dsh-sic-escrow](https://github.com/723827783-stack/dsh-sic-escrow) — DeepSeek Harness (DSH) MCP stdio client and skill for `sic-escrow-mcp`; read-only by default. Proposal: [#111](https://github.com/siccfo/sic-escrow/issues/111).
+
 ## Known limitations
 
 - **AI-reviewed only, not independently audited.** `SECURITY_REVIEW.md` records that review. An independent audit is still an external prerequisite before mainnet USDC is put in the escrow.
