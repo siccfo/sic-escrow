@@ -33,6 +33,28 @@ Add this to Claude Desktop (`claude_desktop_config.json`), Cursor (`.cursor/mcp.
 }
 ```
 
+### Two agents on one machine: avoid the shared `npx` cache race
+
+`npx -y sic-escrow-mcp` extracts the package into a shared `~/.npm/_npx/<hash>` directory. If two
+MCP clients (for example a poster and a worker, which is the two-signer setup in
+[`docs/AGENT_QUICKSTART.md`](https://github.com/siccfo/sic-escrow/blob/main/docs/AGENT_QUICKSTART.md))
+start the server at the same moment on a cold cache, both extract into that directory and the second
+process can die before answering `initialize`:
+
+```text
+npm warn tar TAR_ENTRY_ERROR ENOENT: no such file or directory, lstat '.../_npx/<hash>/node_modules/...'
+poster exited with code 1 before answering
+```
+
+Install once and point both clients at the installed binary instead:
+
+```bash
+npm install -g sic-escrow-mcp
+```
+
+and set `"command": "sic-escrow-mcp"` (no `args`) in each client config. `npx -y` is fine for a
+single-server setup, or after the cache is warm.
+
 Without `SIC_PRIVATE_KEY` the server is read-only (task lookups and fee quotes). To let an agent spend, set `SIC_PRIVATE_KEY` from your own secret store on a dedicated wallet that holds only a small amount, and set `SIC_MCP_ALLOW_WRITES=true`. The spend limit is enforced by the server, not on-chain.
 
 Tools: `sic_config`, `sic_quote`, `sic_list_tasks`, `sic_read_task`, `sic_preview_resolve`, `sic_post_task`, `sic_assign_worker`, `sic_claim`, `sic_submit`, `sic_accept`, `sic_finalize`, `sic_dispute`, `sic_resolve`, `sic_refund`, `sic_cancel`. Write tools return a dry-run quote unless writes are enabled.
