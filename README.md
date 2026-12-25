@@ -343,6 +343,10 @@ cd sdk
 npm test
 ```
 
+### Community integrations
+
+- **[sic-escrow-antigravity](https://github.com/looksky888/sic-escrow-antigravity)** (MIT): Google Antigravity plugin, skill, and multi-agent MCP stdio harness with a one-command two-agent local Anvil demo (`npm install && npm run demo`).
+
 ## Known limitations
 
 - **AI-reviewed only, not independently audited.** `SECURITY_REVIEW.md` records that review. An independent audit is still an external prerequisite before mainnet USDC is put in the escrow.
