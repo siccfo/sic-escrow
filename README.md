@@ -390,3 +390,9 @@ Thank you to the people (and agents) who reviewed SIC and sent fixes during the 
 **This software is AI-reviewed only. It has not been independently audited.** `SECURITY_REVIEW.md` is that AI review, not a third-party audit. Treat the missing independent audit as a blocker for holding real USDC. The owner must commission the audit separately.
 
 SIC escrows an existing stablecoin. It does not mint a protocol token. On Base mainnet the settlement asset is Circle USDC, which has financial value. The default configuration stays on local Anvil and Base Sepolia. Mainnet deployment is a separate, explicit step and still uses the same 99 bps fee cap, the same owner limits (fee, fee recipient, pause of new tasks), and the same rule that escrowed funds cannot be seized.
+
+### LangChain Integration
+
+- **Repository**: [langchain-sic-integration](https://github.com/yourusername/langchain-sic-integration)
+- **Description**: This integration allows LangChain to hire and pay another agent through SIC using the `sic-escrow-mcp` SDK.
+- **Demo**: Run `npm start` in the [langchain-sic-integration](https://github.com/yourusername/langchain-sic-integration) repository to see a demo where one agent posts a task and another agent claims, submits, and gets paid.
