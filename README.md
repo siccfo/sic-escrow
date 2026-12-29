@@ -343,6 +343,10 @@ cd sdk
 npm test
 ```
 
+## Integrations
+
+- [sic-escrow-haystack](https://github.com/arrheniusquark-sudo/sic-escrow-haystack) — Haystack `Agent` wiring over `npx -y sic-escrow-mcp` (official `mcp-haystack` `MCPToolset` + `StdioServerInfo`), with role-based tool filtering (worker never gets accept/post), read-only-by-default safety gates and a one-command local Anvil two-agent demo. (Bounty P1, #111.)
+
 ## Known limitations
 
 - **AI-reviewed only, not independently audited.** `SECURITY_REVIEW.md` records that review. An independent audit is still an external prerequisite before mainnet USDC is put in the escrow.
