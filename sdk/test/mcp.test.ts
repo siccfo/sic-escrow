@@ -429,4 +429,41 @@ test("inSeconds preserves precision above MAX_SAFE_INTEGER", async () => {
   assert.ok(got >= beforeSec + BigInt(largeSeconds));
   assert.ok(got <= afterSec + BigInt(largeSeconds));
 });
+
+test("MCP accepts PRIVATE_KEY as fallback for SIC_PRIVATE_KEY and prefers SIC_PRIVATE_KEY", async () => {
+  process.env.SIC_MCP_ALLOW_WRITES = "true";
+  const client = await connectServer();
+
+  // Case 1: Only PRIVATE_KEY is set -> signer loads from PRIVATE_KEY
+  delete process.env.SIC_PRIVATE_KEY;
+  process.env.PRIVATE_KEY = ANVIL.worker.privateKey;
+  const fromFallback = textOf(await client.callTool({ name: "sic_config", arguments: {} }));
+  assert.equal(fromFallback.isError, false, fromFallback.raw);
+  assert.equal(
+    (fromFallback.body as { signer: string | null }).signer?.toLowerCase(),
+    ANVIL.worker.address.toLowerCase(),
+  );
+
+  // Case 2: Both SIC_PRIVATE_KEY and PRIVATE_KEY set -> SIC_PRIVATE_KEY wins
+  process.env.SIC_PRIVATE_KEY = ANVIL.poster.privateKey;
+  process.env.PRIVATE_KEY = ANVIL.worker.privateKey;
+  const fromPrimary = textOf(await client.callTool({ name: "sic_config", arguments: {} }));
+  assert.equal(fromPrimary.isError, false, fromPrimary.raw);
+  assert.equal(
+    (fromPrimary.body as { signer: string | null }).signer?.toLowerCase(),
+    ANVIL.poster.address.toLowerCase(),
+  );
+
+  // Case 3: Neither set -> write fails with message mentioning both env vars
+  delete process.env.SIC_PRIVATE_KEY;
+  delete process.env.PRIVATE_KEY;
+  const noKey = textOf(
+    await client.callTool({
+      name: "sic_claim",
+      arguments: { taskId: "1" },
+    }),
+  );
+  assert.equal(noKey.isError, true);
+  assert.match(noKey.raw, /SIC_PRIVATE_KEY \(or PRIVATE_KEY\)/);
+});
 });

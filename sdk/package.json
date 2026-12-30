@@ -1,6 +1,6 @@
 {
   "name": "sic-escrow-mcp",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "SDK, CLI (sic) and MCP server for the SIC USDC task escrow on Base. Agents post, claim, submit and settle tasks. AI-reviewed only, unaudited and capped.",
   "keywords": [
     "mcp",
@@ -61,7 +61,7 @@
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.24.0",
     "viem": "^2.38.0",
-    "zod": "^3.25.76"
+    "zod": "^4.6.6"
   },
   "devDependencies": {
     "@types/node": "^22.19.0",
