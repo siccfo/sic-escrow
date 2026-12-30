@@ -635,6 +635,207 @@ contract SICEscrowV04Test is Test {
         deployer.run();
     }
 
+
+    // --- Pre-audit hardening tests (direct-hire claim, max deadline, tiny dispute splits) ---
+
+    function test_directTask_onlyIntendedWorkerCanClaim() public {
+        vm.startPrank(poster);
+        vm.expectRevert(SICEscrowV04.ZeroAddress.selector);
+        escrow.postDirectTask(TASK, _deadline(), keccak256("zero"), address(0), address(0));
+        vm.expectRevert(SICEscrowV04.PosterCannotWork.selector);
+        escrow.postDirectTask(TASK, _deadline(), keccak256("self"), poster, address(0));
+
+        uint256 id = escrow.postDirectTask(TASK, _deadline(), keccak256("direct"), worker, address(0));
+        vm.stopPrank();
+
+        SICEscrowV04.Task memory t = escrow.getTask(id);
+        assertEq(uint8(t.status), uint8(SICEscrowV04.Status.Open));
+        assertEq(t.worker, worker);
+        assertEq(escrow.paymentChallenge(id).worker, worker);
+
+        // Stranger cannot steal a direct-hire task.
+        vm.prank(other);
+        vm.expectRevert(SICEscrowV04.NotWorker.selector);
+        escrow.claimTask(id);
+        assertEq(uint8(escrow.getTask(id).status), uint8(SICEscrowV04.Status.Open));
+
+        // Intended worker claims, submits, and gets paid.
+        vm.prank(worker);
+        escrow.claimTask(id);
+        assertEq(uint8(escrow.getTask(id).status), uint8(SICEscrowV04.Status.Assigned));
+        vm.prank(worker);
+        escrow.submitResult(id, keccak256("done"));
+        vm.prank(poster);
+        escrow.acceptTask(id);
+        assertEq(escrow.claimable(worker), 995_000);
+        assertEq(escrow.claimable(treasury), 5_000);
+
+        // Poster can still cancel an unclaimed direct task, and open tasks keep first-come behavior.
+        vm.prank(poster);
+        uint256 id2 = escrow.postDirectTask(TASK, _deadline(), keccak256("cancel-me"), worker, address(0));
+        vm.prank(poster);
+        escrow.cancelTask(id2);
+        assertEq(uint8(escrow.getTask(id2).status), uint8(SICEscrowV04.Status.Cancelled));
+
+        vm.prank(poster);
+        uint256 openId = escrow.postTask(TASK, _deadline(), keccak256("open"), address(0));
+        vm.prank(other);
+        escrow.claimTask(openId);
+        assertEq(escrow.getTask(openId).worker, other);
+
+        // postAndAssign remains immediately Assigned so strangers cannot claim it.
+        vm.prank(poster);
+        uint256 assignedId = escrow.postAndAssign(TASK, _deadline(), keccak256("assigned"), worker, address(0));
+        vm.prank(other);
+        vm.expectRevert(abi.encodeWithSelector(SICEscrowV04.InvalidStatus.selector, SICEscrowV04.Status.Assigned));
+        escrow.claimTask(assignedId);
+    }
+
+    function test_deadline_enforcesMaxDeadlineDuration() public {
+        uint64 maxDeadline = uint64(block.timestamp + escrow.MAX_DEADLINE_DURATION());
+        uint64 tooFar = maxDeadline + 1;
+
+        vm.startPrank(poster);
+        // Exact boundary succeeds across all four posting paths.
+        escrow.postTask(TASK, maxDeadline, keccak256("max-open"), address(0));
+        escrow.postDirectTask(TASK, maxDeadline, keccak256("max-direct"), worker, address(0));
+        escrow.postAndAssign(TASK, maxDeadline, keccak256("max-assign"), worker, address(0));
+        escrow.postBounty(TASK, maxDeadline, keccak256("max-bounty"), address(0));
+
+        // One second past the cap reverts across all four posting paths.
+        vm.expectRevert(abi.encodeWithSelector(SICEscrowV04.DeadlineTooFar.selector, tooFar, maxDeadline));
+        escrow.postTask(TASK, tooFar, keccak256("far-open"), address(0));
+        vm.expectRevert(abi.encodeWithSelector(SICEscrowV04.DeadlineTooFar.selector, tooFar, maxDeadline));
+        escrow.postDirectTask(TASK, tooFar, keccak256("far-direct"), worker, address(0));
+        vm.expectRevert(abi.encodeWithSelector(SICEscrowV04.DeadlineTooFar.selector, tooFar, maxDeadline));
+        escrow.postAndAssign(TASK, tooFar, keccak256("far-assign"), worker, address(0));
+        vm.expectRevert(abi.encodeWithSelector(SICEscrowV04.DeadlineTooFar.selector, tooFar, maxDeadline));
+        escrow.postBounty(TASK, tooFar, keccak256("far-bounty"), address(0));
+
+        // Accidental millisecond timestamp and uint64 max both revert.
+        uint64 msTimestamp = 1_700_000_000_000;
+        vm.expectRevert(abi.encodeWithSelector(SICEscrowV04.DeadlineTooFar.selector, msTimestamp, maxDeadline));
+        escrow.postTask(TASK, msTimestamp, keccak256("ms"), address(0));
+        vm.expectRevert(abi.encodeWithSelector(SICEscrowV04.DeadlineTooFar.selector, type(uint64).max, maxDeadline));
+        escrow.postTask(TASK, type(uint64).max, keccak256("u64max"), address(0));
+        vm.stopPrank();
+    }
+
+    function testFuzz_deadlineBounds(uint64 offset) public {
+        uint64 maxDur = escrow.MAX_DEADLINE_DURATION();
+        uint64 maxAllowed = uint64(block.timestamp + maxDur);
+        vm.assume(offset > 0 && uint256(block.timestamp) + uint256(offset) <= type(uint64).max);
+        uint64 d = uint64(block.timestamp) + offset;
+
+        vm.prank(poster);
+        if (offset > maxDur) {
+            vm.expectRevert(abi.encodeWithSelector(SICEscrowV04.DeadlineTooFar.selector, d, maxAllowed));
+            escrow.postTask(TASK, d, keccak256("fuzz-far"), address(0));
+        } else {
+            uint256 id = escrow.postTask(TASK, d, keccak256("fuzz-ok"), address(0));
+            assertEq(escrow.getTask(id).deadline, d);
+        }
+    }
+
+    function test_disputeSplit_oneWeiAndTinyAmounts() public {
+        escrow.setFeeBps(99);
+
+        // 1 wei, 50/50 split -> workerGross rounds to 0, poster gets 1, status MUST be Resolved (not Refunded).
+        vm.prank(poster);
+        uint256 id1 = escrow.postAndAssign(1, _deadline(), keccak256("1wei-split"), worker, address(0));
+        vm.prank(worker);
+        escrow.submitResult(id1, keccak256("r"));
+        vm.prank(poster);
+        escrow.disputeTask(id1, keccak256("d"));
+        (uint256 pNet, uint256 pFee, uint256 pRef) = escrow.previewResolve(id1, 5_000);
+        assertEq(pNet + pFee + pRef, 1);
+        assertEq(pNet, 0);
+        assertEq(pFee, 0);
+        assertEq(pRef, 1);
+        vm.prank(arbiter);
+        escrow.resolveDispute(id1, 5_000);
+        assertEq(uint8(escrow.getTask(id1).status), uint8(SICEscrowV04.Status.Resolved));
+        (uint256 rNet, uint256 rFee, uint256 rRef) = escrow.previewRelease(id1);
+        assertEq(rNet, 0);
+        assertEq(rFee, 0);
+        assertEq(rRef, 1);
+
+        // 1 wei, expired dispute (50/50 timeout) -> Resolved, exact conservation.
+        vm.prank(poster);
+        uint256 idExp = escrow.postAndAssign(1, _deadline(), keccak256("1wei-exp"), worker, address(0));
+        vm.prank(worker);
+        escrow.submitResult(idExp, keccak256("r"));
+        vm.prank(poster);
+        escrow.disputeTask(idExp, keccak256("d"));
+        vm.warp(uint256(escrow.getTask(idExp).disputedAt) + escrow.DISPUTE_TIMEOUT());
+        escrow.resolveExpiredDispute(idExp);
+        assertEq(uint8(escrow.getTask(idExp).status), uint8(SICEscrowV04.Status.Resolved));
+
+        // 1 wei, 100% worker at max fee (99 bps) -> fee rounds to 0, worker gets 1, Accepted.
+        vm.prank(poster);
+        uint256 idFull = escrow.postAndAssign(1, _deadline(), keccak256("1wei-full"), worker, address(0));
+        vm.prank(worker);
+        escrow.submitResult(idFull, keccak256("r"));
+        vm.prank(poster);
+        escrow.disputeTask(idFull, keccak256("d"));
+        vm.prank(arbiter);
+        escrow.resolveDispute(idFull, 10_000);
+        assertEq(uint8(escrow.getTask(idFull).status), uint8(SICEscrowV04.Status.Accepted));
+        assertEq(escrow.claimable(worker), 1);
+        assertEq(escrow.claimable(treasury), 0);
+
+        // Odd amount 205 wei at 50/50 and 99 bps: workerGross=102, fee=1, workerNet=101, posterRefund=103 (sum=205).
+        vm.prank(poster);
+        uint256 idOdd = escrow.postAndAssign(205, _deadline(), keccak256("205wei"), worker, address(0));
+        vm.prank(worker);
+        escrow.submitResult(idOdd, keccak256("r"));
+        vm.prank(poster);
+        escrow.disputeTask(idOdd, keccak256("d"));
+        vm.prank(arbiter);
+        escrow.resolveDispute(idOdd, 5_000);
+        assertEq(uint8(escrow.getTask(idOdd).status), uint8(SICEscrowV04.Status.Resolved));
+        (rNet, rFee, rRef) = escrow.previewRelease(idOdd);
+        assertEq(rNet, 101);
+        assertEq(rFee, 1);
+        assertEq(rRef, 103);
+        assertEq(rNet + rFee + rRef, 205);
+        assertEq(escrow.totalEscrowed() + escrow.claimableTotal(), usdc.balanceOf(address(escrow)));
+    }
+
+    function testFuzz_tinyDisputeSplitsConserveAndSetStatus(uint8 amountRaw, uint16 shareRaw, uint8 feeRaw) public {
+        uint256 amount = bound(amountRaw, 1, 255);
+        uint16 shareBps = uint16(bound(shareRaw, 0, 10_000));
+        uint16 nextFee = uint8(bound(feeRaw, 0, 99));
+        escrow.setFeeBps(nextFee);
+
+        vm.prank(poster);
+        uint256 id = escrow.postAndAssign(amount, _deadline(), keccak256("tiny-fuzz"), worker, address(0));
+        vm.prank(worker);
+        escrow.submitResult(id, keccak256("r"));
+        vm.prank(poster);
+        escrow.disputeTask(id, keccak256("d"));
+
+        (uint256 preNet, uint256 preFee, uint256 preRef) = escrow.previewResolve(id, shareBps);
+        assertEq(preNet + preFee + preRef, amount);
+
+        vm.prank(arbiter);
+        escrow.resolveDispute(id, shareBps);
+
+        (uint256 postNet, uint256 postFee, uint256 postRef) = escrow.previewRelease(id);
+        assertEq(postNet, preNet);
+        assertEq(postFee, preFee);
+        assertEq(postRef, preRef);
+        assertEq(escrow.claimable(worker), preNet);
+        assertEq(escrow.claimable(treasury), preFee);
+        assertEq(escrow.claimable(poster), preRef);
+        assertEq(escrow.totalEscrowed() + escrow.claimableTotal(), usdc.balanceOf(address(escrow)));
+
+        SICEscrowV04.Status expected = shareBps == 0
+            ? SICEscrowV04.Status.Refunded
+            : (shareBps == 10_000 ? SICEscrowV04.Status.Accepted : SICEscrowV04.Status.Resolved);
+        assertEq(uint8(escrow.getTask(id).status), uint8(expected));
+    }
+
     function _postBounty() internal returns (uint256 id) {
         vm.prank(poster);
         id = escrow.postBounty(TASK, _deadline(), keccak256("spec"), address(0));
