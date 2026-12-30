@@ -60,3 +60,13 @@ These numbers assume a 6-decimal token, which Circle USDC and `MockUSDC` are. Th
 - Open `claimTask` is still a public race.
 - The caps limit loss on a first mainnet deployment. They do not make the settlement logic safe. 1,000 USDC is still real money if the remaining accepted risks hit.
 - Slither does not understand the economic rules (who may be paid, and when). A human audit should re-check `_open`, `_close`, `_pay`, `resolveDispute`, and both deploy scripts against a current Circle USDC address.
+
+## v0.4 pre-audit hardening (30 December 2026)
+
+**Still not independently audited.** Neither v0.3 (`src/SICEscrow.sol`) nor v0.4 (`contracts/SICEscrowV04.sol`) has undergone a third-party security audit.
+
+Before requesting an independent review of `contracts/SICEscrowV04.sol`, three known gaps were patched and tested (see `audits/v04-precheck.md` for full details and Slither 0.11.6 triage):
+
+- Direct-hire tasks posted via `postDirectTask` can only be claimed by the intended worker (`claimTask` enforces `task.worker == msg.sender` when a worker is designated); open tasks (`postTask`) and bounties (`postBounty`) keep their existing behavior.
+- Task deadlines are bounded by `MAX_DEADLINE_DURATION = 365 days` to prevent millisecond-timestamp mistakes and permanent TVL lockups.
+- Dispute resolution (`_resolve`) now determines terminal `Status` from `workerShareBps` rather than rounded `workerGross`, so tiny-amount splits (including 1 wei) are recorded as `Resolved` rather than `Refunded` while preserving exact conservation (`workerNet + fee + posterRefund == amount`).

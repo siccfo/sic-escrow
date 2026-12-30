@@ -37,6 +37,9 @@ contract SICEscrowV04 is SicSupportedChain, Ownable, ReentrancyGuard {
     uint16 public constant DISPUTE_TIMEOUT_WORKER_SHARE_BPS = 5_000;
     /// @notice A bounty poster may still select a proposal made on time for this long after the deadline.
     uint64 public constant SELECTION_GRACE = 7 days;
+    /// @notice Maximum time from posting to task deadline. Prevents accidental millisecond timestamps
+    ///         and permanent TVL lockups if an assigned worker disappears.
+    uint64 public constant MAX_DEADLINE_DURATION = 365 days;
 
     bytes32 public constant CLAIM_TYPEHASH =
         keccak256("Claim(address creditor,address to,uint256 amount,uint256 nonce,uint64 expiry)");
@@ -105,6 +108,7 @@ contract SICEscrowV04 is SicSupportedChain, Ownable, ReentrancyGuard {
     error TvlCapBelowLiability(uint256 requested, uint256 totalEscrowed);
     error AmountNotReceived(uint256 received, uint256 expected);
     error DeadlineNotFuture();
+    error DeadlineTooFar(uint64 deadline, uint64 maxDeadline);
     error DeadlinePassed();
     error DeadlineNotReached();
     error EmptyHash();
@@ -147,6 +151,7 @@ contract SICEscrowV04 is SicSupportedChain, Ownable, ReentrancyGuard {
     );
     event TaskClaimed(uint256 indexed taskId, address indexed worker);
     event TaskAssigned(uint256 indexed taskId, address indexed worker, address indexed assignedBy);
+    event DirectTaskOffered(uint256 indexed taskId, address indexed intendedWorker);
     event ProposalSubmitted(uint256 indexed taskId, address indexed worker, bytes32 resultHash);
     event SubmissionSelected(uint256 indexed taskId, address indexed worker, bytes32 resultHash);
     event ResultSubmitted(uint256 indexed taskId, address indexed worker, bytes32 resultHash);
@@ -267,6 +272,22 @@ contract SICEscrowV04 is SicSupportedChain, Ownable, ReentrancyGuard {
         _take(taskId, worker_, true);
     }
 
+    /// @notice Open a direct-hire task reserved for `intendedWorker_`. Only `intendedWorker_` can call `claimTask`.
+    /// @dev Remains `Open` until the intended worker claims it (or the poster cancels or reassigns it).
+    function postDirectTask(
+        uint256 amount,
+        uint64 deadline,
+        bytes32 specHash,
+        address intendedWorker_,
+        address taskArbiter_
+    ) external whenAcceptingNewTasks nonReentrant returns (uint256 taskId) {
+        if (intendedWorker_ == address(0)) revert ZeroAddress();
+        if (intendedWorker_ == msg.sender) revert PosterCannotWork();
+        taskId = _open(amount, deadline, specHash, taskArbiter_, false);
+        _tasks[taskId].worker = intendedWorker_;
+        emit DirectTaskOffered(taskId, intendedWorker_);
+    }
+
     /// @notice Open a bounty. Workers submit proposals. The poster picks one. Nobody is paid for being first.
     function postBounty(uint256 amount, uint64 deadline, bytes32 specHash, address taskArbiter_)
         external
@@ -278,7 +299,10 @@ contract SICEscrowV04 is SicSupportedChain, Ownable, ReentrancyGuard {
     }
 
     function claimTask(uint256 taskId) external nonReentrant {
-        if (_requireTask(taskId).bounty) revert BountyMode();
+        Task storage task = _requireTask(taskId);
+        if (task.bounty) revert BountyMode();
+        if (task.status != Status.Open) revert InvalidStatus(task.status);
+        if (task.worker != address(0) && msg.sender != task.worker) revert NotWorker();
         _take(taskId, msg.sender, false);
     }
 
@@ -382,12 +406,15 @@ contract SICEscrowV04 is SicSupportedChain, Ownable, ReentrancyGuard {
         _resolve(taskId, task, DISPUTE_TIMEOUT_WORKER_SHARE_BPS);
     }
 
+    /// @dev Split uses floor division for `workerGross` (dust stays with poster) and floor division for `fee`
+    ///      (fee dust stays with worker), so `workerNet + fee + posterRefund == amount` always holds.
+    ///      Terminal status reflects the arbiter's `workerShareBps` ruling even when `workerGross` rounds to 0 on tiny amounts.
     function _resolve(uint256 taskId, Task storage task, uint16 workerShareBps) internal {
         uint256 amount = task.amount;
         uint256 workerGross = _applyBps(amount, workerShareBps);
         Status terminal;
-        if (workerGross == 0) terminal = Status.Refunded;
-        else if (workerGross == amount) terminal = Status.Accepted;
+        if (workerShareBps == 0) terminal = Status.Refunded;
+        else if (workerShareBps == BPS_DENOMINATOR) terminal = Status.Accepted;
         else terminal = Status.Resolved;
 
         (uint256 workerNet, uint256 fee, uint256 posterRefund) = _preview(amount, workerGross, task.feeBpsSnapshot);
@@ -572,6 +599,8 @@ contract SICEscrowV04 is SicSupportedChain, Ownable, ReentrancyGuard {
             revert AmountExceedsTvlCap(nextLiability, maxTotalEscrowed);
         }
         if (deadline <= block.timestamp) revert DeadlineNotFuture();
+        uint256 maxDeadline = block.timestamp + uint256(MAX_DEADLINE_DURATION);
+        if (uint256(deadline) > maxDeadline) revert DeadlineTooFar(deadline, uint64(maxDeadline));
         if (specHash == bytes32(0)) revert EmptyHash();
         if (taskArbiter_ == address(this)) revert ArbiterIsEscrow();
 
