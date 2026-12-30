@@ -171,7 +171,7 @@ async function session(): Promise<{ reader: SicReader; client: SicClient | null 
   if (!rpcUrl || !escrow || !usdc) {
     throw new Error("Set SIC_RPC_URL, SIC_ESCROW_ADDRESS, and SIC_USDC_ADDRESS. Chain 8453 also requires SIC_MAINNET=true.");
   }
-  const privateKey = process.env.SIC_PRIVATE_KEY;
+  const privateKey = process.env.SIC_PRIVATE_KEY || process.env.PRIVATE_KEY;
   const escrowAddress = asAddress(escrow, "SIC_ESCROW_ADDRESS");
   const usdcAddress = asAddress(usdc, "SIC_USDC_ADDRESS");
   if (privateKey) {
@@ -382,7 +382,7 @@ export function createSicMcpServer(): McpServer {
         };
         if (!writesAllowed()) return dry(prepared.call, preview);
         if (!prepared.client) {
-          throw new Error("Set SIC_PRIVATE_KEY to send a transaction. The key is never printed or returned.");
+          throw new Error("Set SIC_PRIVATE_KEY (or PRIVATE_KEY) to send a transaction. The key is never printed or returned.");
         }
         const sent = prepared.worker
           ? await prepared.client.postAndAssign(
@@ -424,7 +424,7 @@ export function createSicMcpServer(): McpServer {
           const detail = { taskId: taskId.toString(), result: input.result, reason: input.reason, worker: input.worker, workerShareBps: input.workerShareBps };
           if (!writesAllowed()) return dry(name, detail);
           const { client } = await session();
-          if (!client) throw new Error("Set SIC_PRIVATE_KEY to send a transaction. The key is never printed or returned.");
+          if (!client) throw new Error("Set SIC_PRIVATE_KEY (or PRIVATE_KEY) to send a transaction. The key is never printed or returned.");
           const sent = await call(client, taskId, input);
           const task = await client.readTask(taskId);
           return ok({
