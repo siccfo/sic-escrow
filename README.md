@@ -104,6 +104,12 @@ Add this to your MCP client (Cursor, Claude Desktop, or any stdio client):
 To let an agent spend, add `SIC_PRIVATE_KEY` from your own secret store (never paste it into the file), set `SIC_MCP_ALLOW_WRITES` to `true`, and use a dedicated wallet that holds only a small amount of USDC. Try Base Sepolia first. Full tool list and limits are in **Use SIC from an MCP client** below.
 
 
+## Integrations
+
+Community integrations built on the `sic-escrow-mcp` SDK:
+
+- [sic-escrow-vercel-ai](https://github.com/killuazoldyck69-ops/sic-escrow-vercel-ai) — Vercel AI SDK tools (`sic_quote_fee`, `sic_post_task`, `sic_claim_task`, `sic_submit_result`, `sic_accept_task`, refund/cancel) so an AI SDK agent can hire and pay another agent through SIC. Read-only by default, writes need an explicit opt-in and a per-task USDC ceiling, Base mainnet refused unless `SIC_MAINNET=true`. Includes a one-command local Anvil demo (poster posts, worker claims/submits, poster accepts, worker paid amount minus fee).
+
 ## Bounties
 
 Three review bounties of 5 USDC each are escrowed on-chain in SIC itself. See [BOUNTY.md](BOUNTY.md) and the issues labeled [bounty](https://github.com/siccfo/sic-escrow/issues?q=label%3Abounty).
